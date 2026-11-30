@@ -1,0 +1,137 @@
+{
+  "id": "equipment_maintenance",
+  "version": "1.0.0",
+  "description": "Domain pack: a generic maintenance lifecycle used only as a demonstration of the industry-agnostic core.",
+  "entities": [
+    {
+      "name": "Equipment",
+      "attributes": [
+        {
+          "name": "serial",
+          "type": "string",
+          "required": true
+        }
+      ],
+      "states": [
+        "in_service",
+        "out_of_service"
+      ],
+      "initial": "in_service"
+    },
+    {
+      "name": "MaintenanceOrder",
+      "attributes": [
+        {
+          "name": "equipment_id",
+          "type": "ref",
+          "required": true
+        },
+        {
+          "name": "window",
+          "type": "string",
+          "required": true
+        }
+      ],
+      "states": [
+        "planned",
+        "scheduled",
+        "completed",
+        "cancelled"
+      ],
+      "initial": "planned"
+    }
+  ],
+  "commands": [
+    {
+      "name": "ScheduleMaintenance",
+      "entity": "MaintenanceOrder",
+      "from": [
+        "planned"
+      ],
+      "to": "scheduled",
+      "permission": "maintenance.schedule",
+      "risk": "R2",
+      "capability": "maintenance.schedule"
+    },
+    {
+      "name": "CompleteMaintenance",
+      "entity": "MaintenanceOrder",
+      "from": [
+        "scheduled"
+      ],
+      "to": "completed",
+      "permission": "maintenance.complete",
+      "risk": "R3",
+      "capability": "maintenance.complete"
+    }
+  ],
+  "capabilities": [
+    {
+      "id": "maintenance.schedule",
+      "environments": [
+        "business",
+        "human",
+        "device"
+      ]
+    },
+    {
+      "id": "maintenance.complete",
+      "environments": [
+        "business",
+        "human",
+        "device"
+      ]
+    }
+  ],
+  "goals": [
+    {
+      "id": "reduce_downtime",
+      "name": "Reduce Downtime",
+      "owner": "owner",
+      "capability": "maintenance.schedule",
+      "metric": "downtime_hours",
+      "target": 8
+    }
+  ],
+  "workspaces": [
+    {
+      "id": "maintenance_planner",
+      "name": "Maintenance Planner",
+      "entity": "MaintenanceOrder",
+      "roles": [
+        "planner",
+        "admin"
+      ],
+      "fields": [
+        "equipment_id",
+        "window",
+        "state"
+      ],
+      "actions": [
+        {
+          "name": "ScheduleMaintenance",
+          "permission": "maintenance.schedule"
+        }
+      ]
+    },
+    {
+      "id": "maintenance_operator",
+      "name": "Maintenance Operator",
+      "entity": "MaintenanceOrder",
+      "roles": [
+        "operator"
+      ],
+      "fields": [
+        "equipment_id",
+        "window",
+        "state"
+      ],
+      "actions": [
+        {
+          "name": "CompleteMaintenance",
+          "permission": "maintenance.complete"
+        }
+      ]
+    }
+  ]
+}

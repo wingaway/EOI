@@ -1,0 +1,136 @@
+{
+  "id": "service_ticket",
+  "version": "1.0.0",
+  "description": "Domain pack: a generic service-ticket lifecycle used only as a demonstration of the industry-agnostic core.",
+  "entities": [
+    {
+      "name": "Asset",
+      "attributes": [
+        {
+          "name": "label",
+          "type": "string",
+          "required": true
+        }
+      ],
+      "states": [
+        "registered",
+        "retired"
+      ],
+      "initial": "registered"
+    },
+    {
+      "name": "ServiceTicket",
+      "attributes": [
+        {
+          "name": "asset_id",
+          "type": "ref",
+          "required": true
+        },
+        {
+          "name": "priority",
+          "type": "string",
+          "required": true
+        }
+      ],
+      "states": [
+        "new",
+        "assigned",
+        "resolved",
+        "closed"
+      ],
+      "initial": "new"
+    }
+  ],
+  "commands": [
+    {
+      "name": "AssignTicket",
+      "entity": "ServiceTicket",
+      "from": [
+        "new"
+      ],
+      "to": "assigned",
+      "permission": "service.assign",
+      "risk": "R1",
+      "capability": "service.assign"
+    },
+    {
+      "name": "ResolveTicket",
+      "entity": "ServiceTicket",
+      "from": [
+        "assigned"
+      ],
+      "to": "resolved",
+      "permission": "service.resolve",
+      "risk": "R1",
+      "capability": "service.resolve"
+    }
+  ],
+  "capabilities": [
+    {
+      "id": "service.assign",
+      "environments": [
+        "business",
+        "human"
+      ]
+    },
+    {
+      "id": "service.resolve",
+      "environments": [
+        "business",
+        "human",
+        "ai"
+      ]
+    }
+  ],
+  "goals": [
+    {
+      "id": "reduce_resolution_time",
+      "name": "Reduce Resolution Time",
+      "owner": "owner",
+      "capability": "service.resolve",
+      "metric": "resolution_hours",
+      "target": 24
+    }
+  ],
+  "workspaces": [
+    {
+      "id": "dispatch_workspace",
+      "name": "Dispatch Workspace",
+      "entity": "ServiceTicket",
+      "roles": [
+        "dispatcher",
+        "admin"
+      ],
+      "fields": [
+        "asset_id",
+        "priority",
+        "state"
+      ],
+      "actions": [
+        {
+          "name": "AssignTicket",
+          "permission": "service.assign"
+        }
+      ]
+    },
+    {
+      "id": "technician_workspace",
+      "name": "Technician Workspace",
+      "entity": "ServiceTicket",
+      "roles": [
+        "technician"
+      ],
+      "fields": [
+        "asset_id",
+        "priority",
+        "state"
+      ],
+      "actions": [
+        {
+          "name": "ResolveTicket",
+          "permission": "service.resolve"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,5 @@
+[
+  {"id": "H-01", "status": "healthy", "score": 98},
+  {"id": "H-02", "status": "healthy", "score": 96},
+  {"id": "H-03", "status": "degraded", "score": 72}
+]

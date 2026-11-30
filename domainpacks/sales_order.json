@@ -1,0 +1,191 @@
+{
+  "id": "sales_order",
+  "version": "1.0.0",
+  "description": "Domain pack: a generic sales-order lifecycle used only as a demonstration of the industry-agnostic core.",
+  "entities": [
+    {
+      "name": "Customer",
+      "attributes": [
+        {
+          "name": "name",
+          "type": "string",
+          "required": true
+        }
+      ],
+      "states": [
+        "active",
+        "inactive"
+      ],
+      "initial": "active"
+    },
+    {
+      "name": "SalesOrder",
+      "attributes": [
+        {
+          "name": "customer_id",
+          "type": "ref",
+          "required": true
+        },
+        {
+          "name": "amount",
+          "type": "decimal",
+          "required": true
+        }
+      ],
+      "states": [
+        "draft",
+        "confirmed",
+        "fulfilled",
+        "cancelled"
+      ],
+      "initial": "draft"
+    }
+  ],
+  "commands": [
+    {
+      "name": "ConfirmOrder",
+      "entity": "SalesOrder",
+      "from": [
+        "draft"
+      ],
+      "to": "confirmed",
+      "permission": "sales_order.confirm",
+      "risk": "R2",
+      "capability": "sales.confirm"
+    },
+    {
+      "name": "FulfillOrder",
+      "entity": "SalesOrder",
+      "from": [
+        "confirmed"
+      ],
+      "to": "fulfilled",
+      "permission": "sales_order.fulfill",
+      "risk": "R2",
+      "capability": "sales.fulfill"
+    }
+  ],
+  "capabilities": [
+    {
+      "id": "sales.confirm",
+      "environments": [
+        "business",
+        "human"
+      ]
+    },
+    {
+      "id": "sales.fulfill",
+      "environments": [
+        "business",
+        "software"
+      ]
+    }
+  ],
+  "goals": [
+    {
+      "id": "grow_revenue",
+      "name": "Grow Revenue",
+      "owner": "owner",
+      "capability": "sales.confirm",
+      "metric": "revenue",
+      "target": 100000
+    }
+  ],
+  "rules": [
+    {
+      "id": "positive_order_amount",
+      "name": "Order amount must be positive",
+      "kind": "constraint",
+      "entity": "SalesOrder",
+      "expression": "self.amount > 0",
+      "effect": "require",
+      "message": "order amount must be positive"
+    }
+  ],
+  "events": [
+    {
+      "id": "sales_order.confirmed",
+      "name": "Sales order confirmed",
+      "entity": "SalesOrder",
+      "command": "ConfirmOrder",
+      "type": "SalesOrder.Confirmed",
+      "required_fields": [
+        "amount"
+      ]
+    }
+  ],
+  "activities": [
+    {
+      "id": "order_to_cash",
+      "name": "Order to cash",
+      "goal": "grow_revenue",
+      "capability": "sales.confirm",
+      "tasks": [
+        {
+          "id": "confirm_order",
+          "name": "Confirm order",
+          "capability": "sales.confirm"
+        },
+        {
+          "id": "fulfill_order",
+          "name": "Fulfill order",
+          "capability": "sales.fulfill",
+          "depends_on": [
+            "confirm_order"
+          ]
+        }
+      ]
+    }
+  ],
+  "orchestrations": [
+    {
+      "id": "order_to_cash_flow",
+      "name": "Order to cash flow",
+      "goal": "grow_revenue",
+      "mode": "sequential",
+      "activities": [
+        "order_to_cash"
+      ]
+    }
+  ],
+  "workspaces": [
+    {
+      "id": "sales_workspace",
+      "name": "Sales Workspace",
+      "kind": "employee",
+      "entity": "SalesOrder",
+      "roles": [
+        "sales",
+        "admin"
+      ],
+      "fields": [
+        "customer_id",
+        "amount",
+        "state"
+      ],
+      "actions": [
+        {
+          "name": "ConfirmOrder",
+          "permission": "sales_order.confirm"
+        },
+        {
+          "name": "FulfillOrder",
+          "permission": "sales_order.fulfill"
+        }
+      ]
+    },
+    {
+      "id": "finance_workspace",
+      "name": "Finance Workspace",
+      "entity": "SalesOrder",
+      "roles": [
+        "finance"
+      ],
+      "fields": [
+        "amount",
+        "state"
+      ],
+      "actions": []
+    }
+  ]
+}

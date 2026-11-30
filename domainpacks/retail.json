@@ -1,0 +1,113 @@
+{
+  "id": "retail",
+  "version": "1.0.0",
+  "description": "Retail domain pack: replenishment and stockout prevention using the same capability and governance kernel.",
+  "entities": [
+    {
+      "name": "Replenishment",
+      "initial": "suggested",
+      "states": ["suggested", "approved", "ordered", "received", "cancelled"],
+      "attributes": [
+        {"name": "store_id", "type": "string", "required": true},
+        {"name": "sku", "type": "string", "required": true},
+        {"name": "quantity", "type": "decimal", "required": true},
+        {"name": "supplier_id", "type": "string", "required": true}
+      ]
+    },
+    {
+      "name": "Store",
+      "initial": "open",
+      "states": ["open", "closed"],
+      "attributes": [
+        {"name": "name", "type": "string", "required": true},
+        {"name": "region", "type": "string", "required": true}
+      ]
+    }
+  ],
+  "commands": [
+    {"name": "ApproveReplenishment", "entity": "Replenishment", "from": ["suggested"], "to": "approved", "permission": "retail.approve", "capability": "retail.replenish", "risk": "R2"},
+    {"name": "OrderReplenishment", "entity": "Replenishment", "from": ["approved"], "to": "ordered", "permission": "retail.order", "capability": "retail.order", "risk": "R2"},
+    {"name": "ReceiveReplenishment", "entity": "Replenishment", "from": ["ordered"], "to": "received", "permission": "retail.receive", "capability": "retail.receive", "risk": "R2"}
+  ],
+  "capabilities": [
+    {"id": "retail.replenish", "environments": ["business", "human"]},
+    {"id": "retail.order", "environments": ["business", "software"]},
+    {"id": "retail.receive", "environments": ["business", "human", "device"]}
+  ],
+  "metrics": [
+    {"id": "stockout_rate", "name": "Stockout rate", "unit": "%", "target": 2},
+    {"id": "sell_through", "name": "Sell-through", "unit": "%", "target": 85}
+  ],
+  "goals": [
+    {"id": "retail_availability", "name": "Keep shelves available", "owner": "retail-owner", "capability": "retail.replenish", "metric": "stockout_rate", "target": 2}
+  ],
+  "policies": [
+    {"id": "allow-retail-actions", "name": "Allow replenishment actions", "effect": "allow", "roles": ["admin", "store_manager"], "permissions": ["retail.approve", "retail.order", "retail.receive"]},
+    {"id": "deny-retail-export", "name": "Deny store data export", "effect": "deny", "roles": ["store_manager"], "permissions": ["data.export"]}
+  ],
+  "workspaces": [
+    {
+      "id": "retail-ops",
+      "name": "Retail operations",
+      "kind": "operations",
+      "entity": "Replenishment",
+      "roles": ["admin", "store_manager"],
+      "fields": ["store_id", "sku", "quantity", "supplier_id", "state"],
+      "actions": [
+        {"name": "ApproveReplenishment", "permission": "retail.approve"},
+        {"name": "OrderReplenishment", "permission": "retail.order"},
+        {"name": "ReceiveReplenishment", "permission": "retail.receive"}
+      ],
+      "sections": [
+        {"id": "overview", "title": "Overview", "type": "metric", "fields": ["store_id", "sku", "quantity", "state"]},
+        {"id": "list", "title": "Replenishments", "type": "list", "fields": ["store_id", "sku", "quantity", "supplier_id", "state"]},
+        {"id": "detail", "title": "Detail", "type": "detail", "fields": ["store_id", "sku", "quantity", "supplier_id", "state"]},
+        {"id": "form", "title": "Form", "type": "form", "fields": ["store_id", "sku", "quantity", "supplier_id"]},
+        {"id": "actions", "title": "Actions", "type": "actions", "actions": ["ApproveReplenishment", "OrderReplenishment", "ReceiveReplenishment"]}
+      ]
+    }
+  ],
+  "eom": {
+    "eom_id": "eom.retail",
+    "version": "1.0.0",
+    "strategy_model": [
+      {"id": "strategy.retail.availability", "name": "Availability-led growth", "description": "Compete on shelf availability and sell-through", "refs": ["metric:stockout_rate", "metric:sell_through"]}
+    ],
+    "market_customer_model": [
+      {"id": "market.retail.shoppers", "name": "Local shoppers", "description": "Customers who expect the right item at the right store", "refs": ["entity:Store"]}
+    ],
+    "value_proposition_model": [
+      {"id": "value.retail.availability", "name": "Reliable shelf availability", "description": "Replenish before a stockout becomes a lost sale", "refs": ["capability:retail.replenish", "metric:stockout_rate"]}
+    ],
+    "business_model": [
+      {"id": "business.retail.margin", "name": "Sell-through and margin", "description": "Revenue depends on sell-through, not merely ordered quantity", "refs": ["entity:Replenishment", "command:OrderReplenishment"]}
+    ],
+    "value_creation_model": [
+      {"id": "activity.retail.suggest", "name": "Suggest and approve replenishment", "description": "A store manager approves a suggested replenishment", "refs": ["command:ApproveReplenishment", "capability:retail.replenish"]},
+      {"id": "activity.retail.receive", "name": "Order and receive", "description": "Order from the supplier and receive at the store", "refs": ["command:ReceiveReplenishment", "capability:retail.receive"]}
+    ],
+    "capability_architecture": [
+      {"id": "capability.retail.replenish", "name": "Replenishment", "refs": ["capability:retail.replenish"]},
+      {"id": "capability.retail.receive", "name": "Receiving", "refs": ["capability:retail.receive"]}
+    ],
+    "operating_structure": [
+      {"id": "org.retail.store", "name": "Store operations", "description": "Store managers approve and receive replenishment", "refs": ["workspace:retail-ops", "entity:Store"]}
+    ],
+    "governance_model": [
+      {"id": "control.retail.actions", "name": "Replenishment and export control", "refs": ["policy:allow-retail-actions", "policy:deny-retail-export"]}
+    ],
+    "performance_evolution_model": [
+      {"id": "metric.retail.stockout", "name": "Stockout rate", "refs": ["metric:stockout_rate"]},
+      {"id": "metric.retail.sell_through", "name": "Sell-through", "refs": ["metric:sell_through"]}
+    ],
+    "links": [
+      {"from": "strategy.retail.availability", "to": "market.retail.shoppers", "kind": "DependsOn", "description": "Availability strategy depends on local shoppers"},
+      {"from": "market.retail.shoppers", "to": "value.retail.availability", "kind": "Requires", "description": "Shoppers require available stock"},
+      {"from": "value.retail.availability", "to": "activity.retail.suggest", "kind": "Creates", "description": "Value is created by timely replenishment"},
+      {"from": "activity.retail.receive", "to": "capability.retail.receive", "kind": "Requires", "description": "Receiving requires the receiving capability"},
+      {"from": "capability.retail.receive", "to": "org.retail.store", "kind": "Provides", "description": "Capability is organized in store operations"},
+      {"from": "org.retail.store", "to": "metric.retail.stockout", "kind": "Produces", "description": "Operations produce availability results"},
+      {"from": "control.retail.actions", "to": "org.retail.store", "kind": "DependsOn", "description": "Governance bounds store operations"}
+    ]
+  }
+}

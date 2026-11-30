@@ -1,0 +1,39 @@
+[Unit]
+Description=EOI Core commercial API
+Documentation=https://example.com/eoi-core
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=eoi
+Group=eoi
+WorkingDirectory=/var/lib/eoi-core
+EnvironmentFile=/etc/eoi-core/eoi-core.env
+ExecStart=/opt/eoi-core/current/eoi-core serve -config /etc/eoi-core/eoi-core.env
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+KillSignal=SIGTERM
+LimitNOFILE=65536
+UMask=0077
+
+# Hardening: the service only needs its binary, config, state and outbound
+# PostgreSQL/HTTPS. It never writes outside /var/lib/eoi-core.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/eoi-core
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

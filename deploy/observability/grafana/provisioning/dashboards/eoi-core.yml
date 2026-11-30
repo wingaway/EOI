@@ -1,0 +1,13 @@
+apiVersion: 1
+
+providers:
+  - name: EOI Core
+    orgId: 1
+    folder: EOI Core
+    type: file
+    disableDeletion: true
+    allowUiUpdates: false
+    updateIntervalSeconds: 30
+    options:
+      path: E:/CodeHub/EOI-Core/deploy/observability
+      foldersFromFilesStructure: false

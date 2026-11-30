@@ -1,0 +1,1653 @@
+openapi: 3.1.0
+info:
+  title: EOI Core API
+  version: 1.0.0
+  license:
+    name: Proprietary
+    identifier: LicenseRef-Proprietary
+  description: |
+    Industry-neutral Enterprise Operating Intelligence API. Every request is
+    tenant-scoped; grants are single-use and bound to tenant, actor, capability,
+    entity type and entity ID. Execution is idempotent by request_id.
+servers:
+  - url: https://eoi.example.com
+    description: Native deployment behind nginx TLS
+security:
+  - bearerAuth: []
+  - apiKeyAuth: []
+  - cookieAuth: []
+paths:
+  /healthz:
+    get:
+      security: []
+      operationId: health
+      responses:
+        "200":
+          description: Process is alive
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: {type: string, const: ok}
+  /readyz:
+    get:
+      security: []
+      operationId: ready
+      responses:
+        "200":
+          description: Database dependency is reachable
+        "503":
+          description: Dependency unavailable
+  /v1/tenants/{tenant}/model:
+    get:
+      operationId: getActiveModel
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+      responses:
+        "200":
+          description: Active compiled model
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Model"
+        "401": {description: Authentication required}
+        "403": {description: Tenant mismatch or missing model.read}
+        "404": {description: No active model}
+  /v1/tenants/{tenant}/entities:
+    get:
+      operationId: listEntities
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+        - {name: entity_type, in: query, required: true, schema: {type: string}}
+        - {name: limit, in: query, required: false, schema: {type: integer, minimum: 1, maximum: 500}}
+      responses:
+        "200":
+          description: Entities of one type ordered by id
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  tenant_id: {type: string}
+                  entity_type: {type: string}
+                  entities:
+                    type: array
+                    items: {$ref: "#/components/schemas/Instance"}
+        "404": {description: Unknown entity type or no active model}
+    post:
+      operationId: createEntity
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [entity_type, id]
+              properties:
+                entity_type: {type: string}
+                id: {type: string}
+                attributes:
+                  type: object
+                  additionalProperties: true
+      responses:
+        "201":
+          description: Entity created
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Instance"}
+        "404": {description: Unknown entity type or no active model}
+        "409": {description: Duplicate entity or invalid initial state}
+  /v1/tenants/{tenant}/entities/{entity}/{id}:
+    get:
+      operationId: getEntity
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+        - {name: entity, in: path, required: true, schema: {type: string}}
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: Entity instance
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Instance"}
+        "404": {description: Not found in this tenant}
+  /v1/tenants/{tenant}/workspaces/{workspace}:
+    get:
+      operationId: projectWorkspace
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+        - {name: workspace, in: path, required: true, schema: {type: string}}
+        - {name: entity_id, in: query, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: Role-filtered fields and currently valid actions
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/WorkspaceView"}
+        "403": {description: Role is not allowed for this workspace}
+  /v1/tenants/{tenant}/workspaces/{workspace}/schema:
+    get:
+      operationId: getWorkspaceSchema
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+        - {name: workspace, in: path, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: Model-generated workspace sections (list, detail, form, metric, timeline, actions)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id: {type: string}
+                  name: {type: string}
+                  kind: {type: string}
+                  entity: {type: string}
+                  sections:
+                    type: array
+                    items: {type: object, additionalProperties: true}
+        "404": {description: Workspace not found in active model}
+  /v1/tenants/{tenant}/grants:
+    post:
+      operationId: issueGrant
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [grant_id, owner_id, capability, entity_type, entity_id, permission]
+              properties:
+                grant_id: {type: string}
+                owner_id: {type: string}
+                owner_kind: {type: string, enum: [human, agent, software, device], default: human}
+                capability: {type: string}
+                entity_type: {type: string}
+                entity_id: {type: string}
+                permission: {type: string}
+                risk: {type: string, example: R2}
+                max_calls: {type: integer, minimum: 1, default: 1}
+                expires_at: {type: string, format: date-time}
+      responses:
+        "201":
+          description: Grant issued to the authenticated actor
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Grant"}
+        "400": {description: Invalid body}
+        "403": {description: Missing grant.issue}
+  /v1/tenants/{tenant}/execute:
+    post:
+      operationId: executeCommand
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [request_id, grant_id, capability, entity_type, entity_id, command]
+              properties:
+                request_id: {type: string, description: Idempotency key}
+                grant_id: {type: string}
+                capability: {type: string}
+                entity_type: {type: string}
+                entity_id: {type: string}
+                command: {type: string}
+      responses:
+        "200":
+          description: Execution result (replayed for the same request_id)
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ExecutionResult"}
+        "403": {description: "Grant missing, out of scope, expired, exhausted, or policy denied"}
+        "409": {description: Command invalid for the current state}
+  /v1/tenants/{tenant}/audit:
+    get:
+      operationId: listAudit
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+        - {name: limit, in: query, required: false, schema: {type: integer, minimum: 1, maximum: 1000, default: 100}}
+      responses:
+        "200":
+          description: Audit chain entries
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  tenant_id: {type: string}
+                  entries:
+                    type: array
+                    items: {$ref: "#/components/schemas/AuditEntry"}
+  /v1/tenants/{tenant}/audit/export:
+    get:
+      operationId: exportAudit
+      description: Export the hash-chained audit ledger as JSON or RFC 4180 CSV.
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+        - {name: format, in: query, required: false, schema: {type: string, enum: [json, csv], default: json}}
+        - {name: limit, in: query, required: false, schema: {type: integer, minimum: 1, maximum: 1000, default: 100}}
+      responses:
+        "200":
+          description: Audit export. CSV uses the fixed header seq,tenant_id,actor_id,action,subject,result,prev_hash,hash,at.
+          headers:
+            X-EOI-Audit-Count:
+              description: Number of exported entries
+              schema: {type: integer, minimum: 0}
+            Content-Disposition:
+              description: Present for CSV exports
+              schema: {type: string}
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  tenant_id: {type: string}
+                  exported_at: {type: string, format: date-time}
+                  count: {type: integer, minimum: 0}
+                  entries:
+                    type: array
+                    items: {$ref: "#/components/schemas/AuditEntry"}
+            text/csv:
+              schema: {type: string}
+              example: |
+                seq,tenant_id,actor_id,action,subject,result,prev_hash,hash,at
+                1,demo,config-operator,UpdateAttributes,TeamTask,SUCCESS,genesis,abc123,2026-11-29T12:00:00Z
+        "400": {description: Invalid format or limit}
+        "403": {description: Missing audit.read permission or tenant suspended}
+  /auth/config:
+    get:
+      security: []
+      operationId: authConfig
+      responses:
+        "200":
+          description: Browser login configuration
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  enabled: {type: boolean}
+                  issuer: {type: string}
+                  login_url: {type: string}
+                  logout_url: {type: string}
+  /auth/oidc/start:
+    get:
+      security: []
+      operationId: startOIDCLogin
+      parameters:
+        - {name: tenant, in: query, required: false, schema: {type: string}}
+        - {name: return, in: query, required: false, schema: {type: string}}
+      responses:
+        "302": {description: Redirect to the identity provider}
+        "400": {description: Invalid tenant or missing configuration}
+  /auth/oidc/callback:
+    get:
+      security: []
+      operationId: oidcCallback
+      parameters:
+        - {name: code, in: query, required: true, schema: {type: string}}
+        - {name: state, in: query, required: true, schema: {type: string}}
+      responses:
+        "302": {description: Session established and redirected to the console}
+        "401": {description: Identity provider rejected login}
+        "403": {description: Tenant claim mismatch}
+  /auth/session:
+    get:
+      operationId: currentSession
+      responses:
+        "200":
+          description: Current browser session
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  tenant_id: {type: string}
+                  actor_id: {type: string}
+                  actor_type: {type: string}
+                  roles: {type: array, items: {type: string}}
+                  permissions: {type: array, items: {type: string}}
+                  csrf: {type: string}
+                  expires_at: {type: string, format: date-time}
+        "401": {description: No session}
+  /auth/logout:
+    post:
+      operationId: logout
+      responses:
+        "200": {description: Session revoked}
+  /v1/tenants/{tenant}/billing:
+    get:
+      operationId: getBilling
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+      responses:
+        "200":
+          description: Subscription and current-period usage
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  subscription: {$ref: "#/components/schemas/Subscription"}
+                  usage: {$ref: "#/components/schemas/Usage"}
+        "403": {description: Missing billing.read}
+  /v1/tenants/{tenant}/usage:
+    get:
+      operationId: getUsage
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+      responses:
+        "200":
+          description: Current-period usage
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Usage"}
+  /v1/tenants/{tenant}/invoices:
+    get:
+      operationId: listInvoices
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+        - {name: limit, in: query, required: false, schema: {type: integer, maximum: 500, default: 100}}
+      responses:
+        "200":
+          description: Tenant invoices
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  tenant_id: {type: string}
+                  invoices:
+                    type: array
+                    items: {$ref: "#/components/schemas/Invoice"}
+  /v1/tenants/{tenant}/billing/checkout:
+    post:
+      operationId: createInvoiceCheckout
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [invoice_id]
+              properties:
+                invoice_id: {type: string}
+      responses:
+        "201":
+          description: Stripe Checkout session created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  invoice_id: {type: string}
+                  checkout_url: {type: string, format: uri}
+                  session_id: {type: string}
+        "400": {description: Invoice is not payable}
+        "409": {description: Invoice is not open}
+        "503": {description: Payment gateway is not configured}
+  /billing/stripe/webhook:
+    post:
+      security: []
+      operationId: stripeWebhook
+      parameters:
+        - {name: Stripe-Signature, in: header, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object}
+      responses:
+        "200": {description: Event accepted or ignored}
+        "400": {description: "Invalid signature, amount or event"}
+        "503": {description: Payment gateway is not configured}
+  /v1/tenants/{tenant}/api-keys:
+    get:
+      operationId: listAPIKeys
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+      responses:
+        "200":
+          description: API key metadata (raw keys are never listed)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  tenant_id: {type: string}
+                  keys:
+                    type: array
+                    items: {$ref: "#/components/schemas/APIKey"}
+        "403": {description: Missing apikey.manage}
+    post:
+      operationId: createAPIKey
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: {type: string}
+                actor_id: {type: string}
+                roles: {type: array, items: {type: string}}
+                permissions: {type: array, items: {type: string}}
+                expires_at: {type: string, format: date-time}
+      responses:
+        "201":
+          description: API key created; the raw key is returned exactly once
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  api_key: {type: string}
+                  key: {$ref: "#/components/schemas/APIKey"}
+  /v1/tenants/{tenant}/api-keys/{prefix}:
+    delete:
+      operationId: revokeAPIKey
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+        - {name: prefix, in: path, required: true, schema: {type: string}}
+      responses:
+        "200": {description: API key revoked}
+        "404": {description: API key not found}
+  /v1/tenants/{tenant}/providers:
+    get:
+      operationId: listProviders
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+      responses:
+        "200":
+          description: Provider connections without credential material
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  tenant_id: {type: string}
+                  providers:
+                    type: array
+                    items: {$ref: "#/components/schemas/Provider"}
+    post:
+      operationId: createProvider
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [provider_id, endpoint, capabilities]
+              properties:
+                provider_id: {type: string}
+                kind: {type: string, enum: [http], default: http}
+                endpoint: {type: string, format: uri}
+                capabilities: {type: array, items: {type: string}}
+                auth: {type: string, description: Optional Authorization header value}
+                hmac_secret: {type: string, description: Optional HMAC secret; generated when omitted}
+      responses:
+        "201":
+          description: Provider registered
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  provider: {$ref: "#/components/schemas/Provider"}
+                  hmac_secret: {type: string}
+  /v1/tenants/{tenant}/providers/{provider}:
+    patch:
+      operationId: setProviderEnabled
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+        - {name: provider, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [enabled]
+              properties:
+                enabled: {type: boolean}
+      responses:
+        "200": {description: Provider state changed}
+  /v1/tenants/{tenant}/provider-jobs:
+    get:
+      operationId: listProviderJobs
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+        - {name: status, in: query, required: false, schema: {type: string}}
+        - {name: limit, in: query, required: false, schema: {type: integer, maximum: 500, default: 100}}
+      responses:
+        "200":
+          description: Outbox jobs
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  tenant_id: {type: string}
+                  jobs:
+                    type: array
+                    items: {$ref: "#/components/schemas/ProviderJob"}
+  /v1/tenants/{tenant}/provider-jobs/{job}/retry:
+    post:
+      operationId: retryProviderJob
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+        - {name: job, in: path, required: true, schema: {type: string}}
+      responses:
+        "200": {description: Job queued for retry}
+  /v1/platform/overview:
+    get:
+      operationId: platformOverview
+      responses:
+        "200":
+          description: Platform aggregate metrics
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Overview"}
+        "403": {description: Missing platform.admin}
+  /v1/platform/plans:
+    get:
+      operationId: listPlans
+      responses:
+        "200":
+          description: Plan catalog
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  plans:
+                    type: array
+                    items: {$ref: "#/components/schemas/Plan"}
+  /v1/platform/tenants:
+    get:
+      operationId: listTenants
+      responses:
+        "200":
+          description: Platform tenant directory
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  tenants:
+                    type: array
+                    items: {$ref: "#/components/schemas/TenantSummary"}
+    post:
+      operationId: provisionTenant
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [tenant_id]
+              properties:
+                tenant_id: {type: string}
+                name: {type: string}
+                plan_code: {type: string, default: free}
+      responses:
+        "201": {description: Tenant provisioned}
+  /v1/platform/tenants/{tenant}/plan:
+    patch:
+      operationId: setTenantPlan
+      parameters:
+        - {name: tenant, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [plan_code]
+              properties:
+                plan_code: {type: string}
+      responses:
+        "200": {description: Plan changed}
+  /v1/platform/tenants/{tenant}/status:
+    patch:
+      operationId: setTenantStatus
+      parameters:
+        - {name: tenant, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status: {type: string, enum: [active, suspended]}
+      responses:
+        "200": {description: Tenant status changed}
+  /v1/platform/invoices:
+    get:
+      operationId: listPlatformInvoices
+      parameters:
+        - {name: tenant, in: query, required: false, schema: {type: string}}
+        - {name: limit, in: query, required: false, schema: {type: integer, default: 100}}
+      responses:
+        "200":
+          description: Platform invoices
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  invoices:
+                    type: array
+                    items: {$ref: "#/components/schemas/Invoice"}
+    post:
+      operationId: createInvoice
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [tenant_id, amount_cents]
+              properties:
+                tenant_id: {type: string}
+                period_start: {type: string, format: date-time}
+                period_end: {type: string, format: date-time}
+                amount_cents: {type: integer}
+                currency: {type: string, default: USD}
+                description: {type: string}
+      responses:
+        "201": {description: Invoice created}
+  /v1/platform/invoices/{invoice}/pay:
+    post:
+      operationId: markInvoicePaid
+      parameters:
+        - {name: invoice, in: path, required: true, schema: {type: string}}
+        - {name: tenant, in: query, required: true, schema: {type: string}}
+      responses:
+        "200": {description: Invoice marked paid}
+  /v1/platform/invoices/{invoice}/void:
+    post:
+      operationId: voidInvoice
+      parameters:
+        - {name: invoice, in: path, required: true, schema: {type: string}}
+        - {name: tenant, in: query, required: true, schema: {type: string}}
+      responses:
+        "200": {description: Invoice voided}
+  /v1/platform/provider-jobs:
+    get:
+      operationId: listPlatformProviderJobs
+      parameters:
+        - {name: tenant, in: query, required: false, schema: {type: string}}
+        - {name: status, in: query, required: false, schema: {type: string}}
+        - {name: limit, in: query, required: false, schema: {type: integer, default: 100}}
+      responses:
+        "200":
+          description: Provider jobs across tenants
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  jobs:
+                    type: array
+                    items: {$ref: "#/components/schemas/ProviderJob"}
+  /v1/platform/provider-jobs/{job}/retry:
+    post:
+      operationId: platformRetryProviderJob
+      parameters:
+        - {name: job, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [tenant_id]
+              properties:
+                tenant_id: {type: string}
+      responses:
+        "200": {description: Job queued for retry}
+  /v1/tenants/{tenant}/model-releases:
+    get:
+      operationId: listModelReleases
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+      responses:
+        "200": {description: Model release list}
+    post:
+      operationId: createModelRelease
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [package]
+              properties:
+                package: {type: object, additionalProperties: true}
+                notes: {type: string}
+      responses:
+        "201": {description: Draft release created}
+        "400": {description: Invalid model package}
+        "409": {description: Release already exists}
+  /v1/tenants/{tenant}/model-releases/{version}:
+    get:
+      operationId: getModelRelease
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+        - {name: version, in: path, required: true, schema: {type: string}}
+      responses:
+        "200": {description: Model release}
+        "404": {description: Release not found}
+  /v1/tenants/{tenant}/model-releases/{version}/publish:
+    post:
+      operationId: publishModelRelease
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+        - {name: version, in: path, required: true, schema: {type: string}}
+      responses:
+        "200": {description: Published release}
+        "409": {description: Invalid release state}
+  /v1/tenants/{tenant}/model-releases/{version}/gray:
+    post:
+      operationId: grayModelRelease
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+        - {name: version, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [percent]
+              properties:
+                percent: {type: integer, minimum: 1, maximum: 99}
+      responses:
+        "200": {description: Gray release}
+        "409": {description: Invalid release state}
+  /v1/tenants/{tenant}/model-releases/{version}/activate:
+    post:
+      operationId: activateModelRelease
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+        - {name: version, in: path, required: true, schema: {type: string}}
+      responses:
+        "200": {description: Active release}
+        "409": {description: Invalid release state}
+  /v1/tenants/{tenant}/model-releases/{version}/rollback:
+    post:
+      operationId: rollbackModelRelease
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+        - {name: version, in: path, required: true, schema: {type: string}}
+      responses:
+        "200": {description: Rolled-back release}
+        "404": {description: Release or previous version not found}
+  /v1/tenants/{tenant}/model-diff:
+    get:
+      operationId: diffModelReleases
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+        - {name: base, in: query, required: true, schema: {type: string}}
+        - {name: next, in: query, required: true, schema: {type: string}}
+      responses:
+        "200": {description: Diff and impact subgraph}
+        "404": {description: Release not found}
+  /v1/tenants/{tenant}/model-compile:
+    post:
+      operationId: compileModelPackage
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [package]
+              properties:
+                package: {type: object, additionalProperties: true}
+      responses:
+        "200":
+          description: Compile stages, digest, compatibility and field-level diff against the active model
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  compilation: {type: object, additionalProperties: true}
+                  compatibility: {type: object, additionalProperties: true}
+                  diff: {type: object, additionalProperties: true}
+                  impact: {type: object, additionalProperties: true}
+        "400": {description: Package failed compilation}
+  /v1/tenants/{tenant}/operating:
+    get:
+      operationId: getOperatingSnapshot
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+      responses:
+        "200": {description: "Goals, activities, tasks and outcomes"}
+  /v1/tenants/{tenant}/operating/goals:
+    get:
+      operationId: listOperatingGoals
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+      responses:
+        "200": {description: Operating goals}
+    post:
+      operationId: createOperatingGoal
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, additionalProperties: true}
+      responses:
+        "201": {description: Goal created}
+        "400": {description: Invalid goal}
+  /v1/tenants/{tenant}/operating/plans:
+    post:
+      operationId: createOperatingPlan
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [goal, tasks]
+              properties:
+                goal: {type: object, additionalProperties: true}
+                tasks: {type: array, items: {type: object, additionalProperties: true}}
+      responses:
+        "201": {description: Plan persisted}
+        "400": {description: Invalid plan or dependency cycle}
+  /v1/tenants/{tenant}/operating/tasks/{task}:
+    patch:
+      operationId: updateOperatingTask
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+        - {name: task, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                status: {type: string}
+                outcome: {type: string}
+                assignee: {type: string}
+      responses:
+        "200": {description: Task updated}
+        "409": {description: Invalid task state}
+  /v1/tenants/{tenant}/operating/tasks/{task}/dispatch:
+    post:
+      operationId: dispatchOperatingTask
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+        - {name: task, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                request_id: {type: string}
+      responses:
+        "200": {description: Task dispatched to provider jobs}
+        "409": {description: Dependency or provider unavailable}
+  /v1/tenants/{tenant}/capabilities/definitions:
+    get:
+      operationId: listCapabilityDefinitions
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+      responses:
+        "200": {description: Capability definitions}
+    post:
+      operationId: createCapabilityDefinition
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, additionalProperties: true}
+      responses:
+        "201": {description: Definition created}
+        "400": {description: Invalid definition}
+  /v1/tenants/{tenant}/capabilities/providers:
+    get:
+      operationId: listCapabilityProviders
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+      responses:
+        "200": {description: Capability providers}
+    post:
+      operationId: createCapabilityProvider
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, additionalProperties: true}
+      responses:
+        "201": {description: Provider created}
+        "400": {description: Invalid provider}
+  /v1/tenants/{tenant}/capabilities/map:
+    get:
+      operationId: getCapabilityMap
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+      responses:
+        "200": {description: "Capability supply, demand, coverage and gaps"}
+  /v1/tenants/{tenant}/capabilities/portfolio:
+    get:
+      operationId: getCapabilityPortfolio
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+      responses:
+        "200":
+          description: Capability-to-provider bindings with gaps and selected provider
+          content:
+            application/json:
+              schema: {type: object, additionalProperties: true}
+  /v1/tenants/{tenant}/capabilities/scores:
+    post:
+      operationId: recordCapabilityScore
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, additionalProperties: true}
+      responses:
+        "200": {description: Capability score recorded}
+  /v1/tenants/{tenant}/data/contracts:
+    get:
+      operationId: listDataContracts
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+      responses:
+        "200": {description: Data contracts}
+    post:
+      operationId: createDataContract
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, additionalProperties: true}
+      responses:
+        "201": {description: Contract created}
+        "400": {description: Invalid contract}
+  /v1/tenants/{tenant}/data/connectors:
+    get:
+      operationId: listDataConnectors
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+      responses:
+        "200": {description: Data connectors}
+    post:
+      operationId: createDataConnector
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, additionalProperties: true}
+      responses:
+        "201": {description: Connector created}
+        "400": {description: Invalid connector}
+  /v1/tenants/{tenant}/data/connectors/{connector}/sync:
+    post:
+      operationId: syncDataConnector
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+        - {name: connector, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [contract_id]
+              properties:
+                contract_id: {type: string}
+      responses:
+        "200": {description: Sync completed}
+        "400": {description: Contract validation failed}
+  /v1/tenants/{tenant}/data/sync-runs:
+    get:
+      operationId: listDataSyncRuns
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+      responses:
+        "200": {description: Sync run history}
+  /v1/tenants/{tenant}/data/lineage:
+    get:
+      operationId: getDataLineage
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+      responses:
+        "200":
+          description: Contract, connector, sync and snapshot lineage graph
+          content:
+            application/json:
+              schema: {type: object, additionalProperties: true}
+  /v1/tenants/{tenant}/data/access:
+    post:
+      operationId: requestDataAccess
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id, purpose, contract, fields, classification]
+              properties:
+                id: {type: string}
+                purpose: {type: string}
+                contract: {type: string}
+                fields: {type: array, items: {type: string}}
+                classification: {type: string}
+      responses:
+        "200": {description: Access decision; allowed may be false}
+  /v1/tenants/{tenant}/agents:
+    get:
+      operationId: listAgentProfiles
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+      responses:
+        "200": {description: Agent profiles}
+    post:
+      operationId: createAgentProfile
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, additionalProperties: true}
+      responses:
+        "201": {description: Agent profile created}
+        "400": {description: Invalid agent profile}
+  /v1/tenants/{tenant}/agents/{agent}/runs:
+    post:
+      operationId: createAgentRun
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+        - {name: agent, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [goal]
+              properties:
+                goal: {type: string}
+      responses:
+        "201": {description: Agent run created}
+        "400": {description: Invalid run}
+  /v1/tenants/{tenant}/agent-runs:
+    get:
+      operationId: listAgentRuns
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+      responses:
+        "200": {description: Agent run history}
+  /v1/tenants/{tenant}/agent-runs/{run}/steps:
+    post:
+      operationId: recordAgentStep
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+        - {name: run, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [tool, status]
+              properties:
+                tool: {type: string}
+                arguments: {type: object, additionalProperties: true}
+                cost_cents: {type: integer, minimum: 0}
+                status: {type: string}
+      responses:
+        "200": {description: Step accepted}
+        "409": {description: "Budget, step limit or tool denied"}
+  /v1/tenants/{tenant}/agent-runs/{run}/finish:
+    post:
+      operationId: finishAgentRun
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+        - {name: run, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status: {type: string}
+      responses:
+        "200": {description: Run finished}
+  /v1/tenants/{tenant}/agent-runs/{run}/tools/{tool}:
+    post:
+      operationId: executeAgentTool
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+        - {name: run, in: path, required: true, schema: {type: string}}
+        - {name: tool, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                arguments: {type: object, additionalProperties: true}
+      responses:
+        "200":
+          description: Local tool result recorded as an agent step
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  run_id: {type: string}
+                  tool: {type: string}
+                  output: {type: object, additionalProperties: true}
+                  cost_cents: {type: integer}
+        "403": {description: Tool not allowed for this agent profile}
+        "404": {description: Run or tool not found}
+        "409": {description: Run not active or budget exhausted}
+  /v1/tenants/{tenant}/agent-proposals:
+    get:
+      operationId: listAgentProposals
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+      responses:
+        "200": {description: Agent proposals}
+    post:
+      operationId: createAgentProposal
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, additionalProperties: true}
+      responses:
+        "201": {description: Proposal created}
+  /v1/tenants/{tenant}/agent-proposals/{proposal}/execute:
+    post:
+      operationId: executeAgentProposal
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+        - {name: proposal, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                approval_id: {type: string}
+      responses:
+        "200": {description: Proposal executed}
+        "409": {description: Approval missing or policy denied}
+  /v1/tenants/{tenant}/policies:
+    get:
+      operationId: listPolicies
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+      responses:
+        "200": {description: Policy rules}
+    post:
+      operationId: upsertPolicy
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, additionalProperties: true}
+      responses:
+        "201": {description: Policy stored}
+  /v1/tenants/{tenant}/policies/decide:
+    post:
+      operationId: decidePolicy
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, additionalProperties: true}
+      responses:
+        "200": {description: Policy decision and audit record}
+  /v1/tenants/{tenant}/policies/simulate:
+    post:
+      operationId: simulatePolicy
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [permission, resource]
+              properties:
+                permission: {type: string}
+                resource: {type: string}
+                risk: {type: string}
+                trust: {type: integer}
+                data_classes: {type: array, items: {type: string}}
+                environment: {type: string}
+      responses:
+        "200":
+          description: Decision computed without persisting a policy record
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  decision: {type: object, additionalProperties: true}
+                  simulated: {type: boolean}
+  /v1/tenants/{tenant}/policy-decisions:
+    get:
+      operationId: listPolicyDecisions
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+      responses:
+        "200": {description: Policy decision log}
+  /v1/tenants/{tenant}/risks:
+    get:
+      operationId: listRisks
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+      responses:
+        "200": {description: Enterprise risks}
+    post:
+      operationId: upsertRisk
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, additionalProperties: true}
+      responses:
+        "201": {description: Risk stored}
+  /v1/tenants/{tenant}/trust/{actor}:
+    get:
+      operationId: getTrustScore
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+        - {name: actor, in: path, required: true, schema: {type: string}}
+      responses:
+        "200": {description: Trust score}
+        "404": {description: Actor not scored}
+    put:
+      operationId: putTrustScore
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+        - {name: actor, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [score]
+              properties:
+                score: {type: integer, minimum: 0, maximum: 100}
+                evidence: {type: object, additionalProperties: true}
+      responses:
+        "200": {description: Trust score stored}
+  /v1/tenants/{tenant}/approvals:
+    get:
+      operationId: listApprovals
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+      responses:
+        "200": {description: Approval requests}
+    post:
+      operationId: createApproval
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, additionalProperties: true}
+      responses:
+        "201": {description: Approval created}
+  /v1/tenants/{tenant}/approvals/{approval}/decide:
+    post:
+      operationId: decideApproval
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+        - {name: approval, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [approved]
+              properties:
+                approved: {type: boolean}
+                approver_id: {type: string}
+      responses:
+        "200":
+          description: Approval decision persisted (status pending, approved or rejected)
+          content:
+            application/json:
+              schema: {type: object, additionalProperties: true}
+        "404": {description: Approval not found}
+  /v1/tenants/{tenant}/delegations:
+    get:
+      operationId: listDelegations
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+      responses:
+        "200": {description: Delegations}
+    post:
+      operationId: createDelegation
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, additionalProperties: true}
+      responses:
+        "201": {description: Delegation created}
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT or static token
+    apiKeyAuth:
+      type: http
+      scheme: bearer
+      description: Opaque API key with the eoi_sk_ prefix.
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: eoi_session
+  parameters:
+    Tenant:
+      name: tenant
+      in: path
+      required: true
+      description: Tenant ID. The authenticated principal must belong to this tenant.
+      schema: {type: string}
+  schemas:
+    Model:
+      type: object
+      properties:
+        id: {type: string}
+        version: {type: string}
+        digest: {type: string}
+        tenant_id: {type: string}
+        entities:
+          type: array
+          items:
+            type: object
+            properties:
+              name: {type: string}
+              initial: {type: string}
+        workspaces:
+          type: array
+          items:
+            type: object
+            properties:
+              id: {type: string}
+              name: {type: string}
+              entity: {type: string}
+              roles: {type: array, items: {type: string}}
+              fields: {type: array, items: {type: string}}
+        commands:
+          type: array
+          items:
+            type: object
+            properties:
+              name: {type: string}
+              entity: {type: string}
+              capability: {type: string}
+              permission: {type: string}
+              risk: {type: string}
+              from: {type: array, items: {type: string}}
+              to: {type: string}
+    Instance:
+      type: object
+      properties:
+        tenant_id: {type: string}
+        type_name: {type: string}
+        id: {type: string}
+        model_version: {type: string}
+        state: {type: string}
+        attributes:
+          type: object
+          additionalProperties: true
+    WorkspaceView:
+      type: object
+      properties:
+        workspace_id: {type: string}
+        name: {type: string}
+        entity_type: {type: string}
+        entity_id: {type: string}
+        role: {type: string}
+        fields: {type: array, items: {type: string}}
+        values:
+          type: object
+          additionalProperties: true
+        actions:
+          type: array
+          items:
+            type: object
+            properties:
+              name: {type: string}
+              permission: {type: string}
+              capability: {type: string}
+              risk: {type: string}
+              from: {type: array, items: {type: string}}
+              to: {type: string}
+    Grant:
+      type: object
+      properties:
+        id: {type: string}
+        tenant_id: {type: string}
+        owner_id: {type: string}
+        owner_kind: {type: string}
+        actor_id: {type: string}
+        capability: {type: string}
+        entity_type: {type: string}
+        entity_id: {type: string}
+        permission: {type: string}
+        risk: {type: string}
+        max_calls: {type: integer}
+        used: {type: integer}
+        expires_at: {type: string, format: date-time}
+    ExecutionResult:
+      type: object
+      properties:
+        RequestID: {type: string}
+        TenantID: {type: string}
+        EntityType: {type: string}
+        EntityID: {type: string}
+        State: {type: string}
+        Event:
+          type: object
+          additionalProperties: true
+        Accountability:
+          type: object
+          properties:
+            RequesterID: {type: string}
+            ActorID: {type: string}
+            OwnerID: {type: string}
+            GrantID: {type: string}
+            Capability: {type: string}
+            Permission: {type: string}
+        At: {type: string, format: date-time}
+    AuditEntry:
+      type: object
+      properties:
+        seq: {type: integer}
+        tenant_id: {type: string}
+        actor_id: {type: string}
+        action: {type: string}
+        subject: {type: string}
+        result: {type: string}
+        prev_hash: {type: string}
+        hash: {type: string}
+        at: {type: string, format: date-time}
+    Plan:
+      type: object
+      properties:
+        plan_code: {type: string}
+        name: {type: string}
+        monthly_price_cents: {type: integer, format: int64}
+        execution_quota: {type: integer, format: int64, description: Negative means unlimited}
+        seat_quota: {type: integer}
+        rate_limit: {type: integer}
+        rate_burst: {type: integer}
+        features: {type: object, additionalProperties: true}
+        active: {type: boolean}
+    Subscription:
+      type: object
+      properties:
+        tenant_id: {type: string}
+        plan_code: {type: string}
+        plan_name: {type: string}
+        status: {type: string}
+        execution_quota: {type: integer, format: int64}
+        seat_quota: {type: integer}
+        rate_limit: {type: integer}
+        rate_burst: {type: integer}
+        period_start: {type: string, format: date-time}
+        period_end: {type: string, format: date-time}
+        monthly_price_cents: {type: integer, format: int64}
+    Usage:
+      type: object
+      properties:
+        tenant_id: {type: string}
+        period_start: {type: string, format: date-time}
+        executions: {type: integer, format: int64}
+        grants: {type: integer, format: int64}
+        provider_calls: {type: integer, format: int64}
+        api_requests: {type: integer, format: int64}
+        updated_at: {type: string, format: date-time}
+    Invoice:
+      type: object
+      properties:
+        tenant_id: {type: string}
+        invoice_id: {type: string}
+        period_start: {type: string, format: date-time}
+        period_end: {type: string, format: date-time}
+        amount_cents: {type: integer, format: int64}
+        currency: {type: string}
+        status: {type: string, enum: [open, paid, void]}
+        due_at: {type: string, format: date-time}
+        paid_at: {type: string, format: date-time}
+        description: {type: string}
+        created_at: {type: string, format: date-time}
+    TenantSummary:
+      type: object
+      properties:
+        tenant_id: {type: string}
+        name: {type: string}
+        status: {type: string}
+        plan_code: {type: string}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+    Overview:
+      type: object
+      properties:
+        tenants: {type: integer}
+        active_tenants: {type: integer}
+        mrr_cents: {type: integer, format: int64}
+        executions_this_month: {type: integer, format: int64}
+        provider_jobs_pending: {type: integer, format: int64}
+        provider_jobs_failed: {type: integer, format: int64}
+    APIKey:
+      type: object
+      properties:
+        tenant_id: {type: string}
+        actor_id: {type: string}
+        actor_type: {type: string}
+        roles: {type: array, items: {type: string}}
+        permissions: {type: array, items: {type: string}}
+        prefix: {type: string}
+        name: {type: string}
+        created_at: {type: string, format: date-time}
+        expires_at: {type: string, format: date-time}
+    Provider:
+      type: object
+      properties:
+        tenant_id: {type: string}
+        provider_id: {type: string}
+        kind: {type: string}
+        endpoint: {type: string, format: uri}
+        capabilities: {type: array, items: {type: string}}
+        enabled: {type: boolean}
+        has_auth: {type: boolean}
+        has_hmac: {type: boolean}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+    ProviderJob:
+      type: object
+      properties:
+        tenant_id: {type: string}
+        job_id: {type: string}
+        request_id: {type: string}
+        provider_id: {type: string}
+        capability: {type: string}
+        payload: {type: object, additionalProperties: true}
+        status: {type: string, enum: [pending, running, retry, succeeded, failed]}
+        attempts: {type: integer}
+        max_attempts: {type: integer}
+        next_attempt_at: {type: string, format: date-time}
+        last_error: {type: string}
+        response_status: {type: integer}
+        response_body: {type: string}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+        finished_at: {type: string, format: date-time}
+

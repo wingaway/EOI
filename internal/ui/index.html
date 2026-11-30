@@ -1,0 +1,390 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>EOI Core · Enterprise Operating Kernel</title>
+  <link rel="stylesheet" href="/ui/app.css">
+  <link rel="stylesheet" href="/ui/billing.css">
+  <script src="/ui/i18n.js" defer></script>
+  <script src="/ui/app.js" defer></script>
+</head>
+<body>
+<div class="shell">
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-mark">E</div>
+      <div class="brand-copy">
+        <div class="brand-name">EOI Core</div>
+        <div class="brand-sub">Enterprise Operating Intelligence</div>
+      </div>
+    </div>
+
+    <section class="side-section">
+      <div class="side-label" data-i18n="Connection">Connection</div>
+      <label class="field">
+        <span data-i18n="Tenant ID">Tenant ID</span>
+        <input id="tenantInput" autocomplete="off" placeholder="e.g. demo" data-i18n-placeholder="e.g. demo">
+      </label>
+      <label class="field">
+        <span data-i18n="Access token">Access token</span>
+        <input id="tokenInput" type="password" autocomplete="off" placeholder="Bearer token">
+      </label>
+      <button id="connectBtn" class="primary wide" data-i18n="Connect kernel">Connect kernel</button>
+      <div id="ssoPanel" class="hidden">
+        <button id="ssoBtn" class="secondary wide" data-i18n="Sign in with SSO">Sign in with SSO</button>
+        <button id="logoutBtn" class="ghost wide hidden" data-i18n="Sign out">Sign out</button>
+      </div>
+      <div id="connectionState" class="connection-state" data-i18n="Disconnected">Disconnected</div>
+    </section>
+
+    <section id="modelPanel" class="side-section hidden">
+      <div class="side-label" data-i18n="Active model">Active model</div>
+      <div id="modelMeta" class="model-meta"></div>
+      <nav id="workspaceList" class="workspace-list"></nav>
+    </section>
+
+    <div class="sidebar-foot">
+      <span class="dot"></span>
+      <span data-i18n="Model-driven · Tenant-isolated · Audit chain">Model-driven · Tenant-isolated · Audit chain</span>
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="topbar">
+      <div>
+        <div class="eyebrow">OPERATOR CONSOLE</div>
+        <h1 id="pageTitle" data-i18n="Model-driven operations">Model-driven operations</h1>
+      </div>
+      <div class="topbar-right">
+        <div id="healthBadge" class="badge" data-i18n="Disconnected">Disconnected</div>
+        <div id="actorBadge" class="badge muted">—</div>
+        <div class="lang-switch" role="group" aria-label="Language">
+          <button id="langEn" class="lang-btn active" type="button">EN</button>
+          <button id="langZh" class="lang-btn" type="button">中文</button>
+        </div>
+      </div>
+    </header>
+
+    <section id="emptyState" class="empty-state">
+      <div class="empty-icon">◎</div>
+      <h2 data-i18n="Connect a tenant to begin">Connect a tenant to begin</h2>
+      <p data-i18n="Enter a tenant ID and access token. Every read, grant, command, and audit query crosses the same authentication and RLS boundary.">Enter a tenant ID and access token. Every read, grant, command, and audit query crosses the same authentication and RLS boundary.</p>
+      <div class="empty-points">
+        <span data-i18n="Industry-neutral model">Industry-neutral model</span>
+        <span data-i18n="Single-use authorization">Single-use authorization</span>
+        <span data-i18n="Hashed event chain">Hashed event chain</span>
+      </div>
+    </section>
+
+    <section id="workspacePanel" class="workspace-panel hidden">
+      <div class="panel-head">
+        <div>
+          <div class="eyebrow" id="wsEntityType">WORKSPACE</div>
+          <h2 id="wsName">—</h2>
+          <p id="wsMeta" class="meta">—</p>
+        </div>
+        <div class="entity-picker">
+          <label class="field compact">
+            <span data-i18n="Entity ID">Entity ID</span>
+            <input id="entityInput" autocomplete="off" placeholder="e.g. o1" data-i18n-placeholder="e.g. o1">
+          </label>
+          <button id="loadEntityBtn" class="secondary" data-i18n="Load entity">Load entity</button>
+        </div>
+      </div>
+
+      <div id="sectionStrip" class="section-strip"></div>
+      <div id="entityBrowser" class="card entity-browser hidden">
+        <div class="card-head">
+          <h3 data-i18n="Entity list">Entity list</h3>
+          <span id="entityBrowserMeta" class="hint">—</span>
+        </div>
+        <table class="data-table entity-table">
+          <thead id="entityBrowserHead"></thead>
+          <tbody id="entityBrowserBody"></tbody>
+        </table>
+      </div>
+
+      <div class="tabs">
+        <button class="tab active" data-tab="work" data-i18n="Workspace">Workspace</button>
+        <button class="tab" data-tab="audit" data-i18n="Audit chain">Audit chain</button>
+        <button class="tab" data-tab="create" data-i18n="New entity">New entity</button>
+        <button class="tab" data-tab="billing" data-i18n="Billing &amp; usage">Billing &amp; usage</button>
+        <button class="tab" data-tab="full" data-i18n="Full EOI">Full EOI</button>
+        <button id="platformTabButton" class="tab hidden" data-tab="platform" data-i18n="Platform operations">Platform operations</button>
+      </div>
+
+      <div id="workTab" class="tab-panel">
+        <div class="two-col">
+          <div class="card">
+            <div class="card-head">
+              <h3 data-i18n="Fields and state">Fields and state</h3>
+              <span id="statePill" class="state-pill">—</span>
+            </div>
+            <table class="data-table" id="fieldTable"></table>
+          </div>
+          <div class="card">
+            <div class="card-head">
+              <h3 data-i18n="Available actions">Available actions</h3>
+              <span class="hint" data-i18n="Single-use grant">Single-use grant</span>
+            </div>
+            <div id="actionList" class="action-list"></div>
+            <p class="card-note" data-i18n="Each action issues one authorization before executing the command. Scope is locked to the current tenant, entity, and capability.">Each action issues one authorization before executing the command. Scope is locked to the current tenant, entity, and capability.</p>
+          </div>
+        </div>
+        <div id="entityFormCard" class="card hidden">
+          <div class="card-head">
+            <h3 data-i18n="Model form">Model form</h3>
+            <span id="formHint" class="hint" data-i18n="Generated from the model package">Generated from the model package</span>
+          </div>
+          <div id="entityFormFields" class="form-grid"></div>
+          <div class="form-actions">
+            <button id="saveFormBtn" class="primary" data-i18n="Save attributes">Save attributes</button>
+            <button id="reloadFormBtn" class="ghost" data-i18n="Reset">Reset</button>
+            <span id="formError" class="form-error hidden"></span>
+          </div>
+          <p class="card-note" data-i18n="Field names, types, and required rules come from the active model package. Submission flows through Grant → Execute → Audit and never writes the database directly.">Field names, types, and required rules come from the active model package. Submission flows through Grant → Execute → Audit and never writes the database directly.</p>
+        </div>
+        <div class="card">
+          <div class="card-head">
+            <h3 data-i18n="Execution result">Execution result</h3>
+            <button id="clearResultBtn" class="ghost small" data-i18n="Clear">Clear</button>
+          </div>
+          <pre id="resultBox" class="result-box" data-i18n="No execution result yet">No execution result yet</pre>
+        </div>
+      </div>
+
+      <div id="auditTab" class="tab-panel hidden">
+        <div class="card">
+          <div class="card-head">
+            <h3 data-i18n="Audit chain">Audit chain</h3>
+            <button id="refreshAuditBtn" class="secondary small" data-i18n="Refresh">Refresh</button>
+          </div>
+          <table class="data-table audit-table">
+            <thead><tr><th data-i18n="Time">Time</th><th data-i18n="Actor">Actor</th><th data-i18n="Action">Action</th><th data-i18n="Object">Object</th><th data-i18n="Result">Result</th><th data-i18n="Hash">Hash</th></tr></thead>
+            <tbody id="auditBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div id="createTab" class="tab-panel hidden">
+        <div class="card narrow-card">
+          <div class="card-head"><h3 data-i18n="New entity">New entity</h3></div>
+          <div class="form-grid">
+            <label class="field">
+              <span data-i18n="Entity type">Entity type</span>
+              <select id="createEntityType"></select>
+            </label>
+            <label class="field">
+              <span data-i18n="Entity ID">Entity ID</span>
+              <input id="createEntityId" autocomplete="off" placeholder="Unique ID" data-i18n-placeholder="Unique ID">
+            </label>
+          </div>
+          <label class="field">
+            <span data-i18n="Attributes JSON">Attributes JSON</span>
+            <textarea id="createAttrs" rows="7" spellcheck="false">{
+  "customer_id": "c1",
+  "amount": 100
+}</textarea>
+          </label>
+          <button id="createEntityBtn" class="primary" data-i18n="Create entity">Create entity</button>
+          <p id="createError" class="form-error hidden"></p>
+        </div>
+      </div>
+
+      <div id="billingTab" class="tab-panel hidden">
+        <div class="two-col">
+          <div class="card">
+            <div class="card-head">
+              <h3 data-i18n="Current plan">Current plan</h3>
+              <span id="billingPeriod" class="hint">—</span>
+            </div>
+            <div id="billingPlan" class="billing-summary">—</div>
+            <div class="quota-bar"><div id="quotaFill" class="quota-fill"></div></div>
+            <p id="quotaLabel" class="card-note">—</p>
+          </div>
+          <div class="card">
+            <div class="card-head"><h3 data-i18n="Usage this month">Usage this month</h3></div>
+            <table class="data-table">
+              <tbody id="usageBody"></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-head">
+            <h3 data-i18n="Invoices">Invoices</h3>
+            <button id="refreshBillingBtn" class="secondary small" data-i18n="Refresh">Refresh</button>
+          </div>
+          <table class="data-table">
+            <thead><tr><th data-i18n="Period">Period</th><th data-i18n="Amount">Amount</th><th data-i18n="Status">Status</th><th data-i18n="Due">Due</th><th data-i18n="Description">Description</th><th></th></tr></thead>
+            <tbody id="invoiceBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div id="platformTab" class="tab-panel hidden">
+        <div id="platformOverview" class="overview-grid"></div>
+        <div class="two-col">
+          <div class="card">
+            <div class="card-head">
+              <h3 data-i18n="Tenants">Tenants</h3>
+              <button id="refreshPlatformBtn" class="secondary small" data-i18n="Refresh">Refresh</button>
+            </div>
+            <table class="data-table">
+              <thead><tr><th data-i18n="Tenant">Tenant</th><th data-i18n="Plan">Plan</th><th data-i18n="Status">Status</th><th></th></tr></thead>
+              <tbody id="tenantBody"></tbody>
+            </table>
+            <div class="inline-form">
+              <input id="newTenantId" placeholder="tenant-id">
+              <input id="newTenantName" placeholder="Display name" data-i18n-placeholder="Display name">
+              <select id="newTenantPlan"></select>
+              <button id="createTenantBtn" class="primary small" data-i18n="Provision tenant">Provision tenant</button>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h3 data-i18n="Platform invoices">Platform invoices</h3></div>
+            <table class="data-table">
+              <thead><tr><th data-i18n="Tenant / period">Tenant / period</th><th data-i18n="Amount">Amount</th><th data-i18n="Status">Status</th><th></th></tr></thead>
+              <tbody id="platformInvoiceBody"></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-head">
+            <h3 data-i18n="Provider jobs">Provider jobs</h3>
+            <button id="refreshJobsBtn" class="secondary small" data-i18n="Refresh">Refresh</button>
+          </div>
+          <table class="data-table">
+            <thead><tr><th data-i18n="Tenant">Tenant</th><th data-i18n="Job">Job</th><th data-i18n="Capability">Capability</th><th data-i18n="Status">Status</th><th data-i18n="Attempts">Attempts</th><th data-i18n="Error">Error</th><th></th></tr></thead>
+            <tbody id="providerJobBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div id="fullTab" class="tab-panel hidden">
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <div class="eyebrow">FULL EOI PLATFORM</div>
+              <h3 data-i18n="Eight workspace kinds and the control plane">Eight workspace kinds and the control plane</h3>
+            </div>
+            <button id="refreshFullBtn" class="secondary small" data-i18n="Refresh">Refresh</button>
+          </div>
+          <div id="fullOverview" class="overview-grid"></div>
+          <div id="workspaceKinds" class="workspace-kind-grid"></div>
+        </div>
+
+        <div class="two-col">
+          <div class="card">
+            <div class="card-head">
+              <h3 data-i18n="Model release and rollout">Model release and rollout</h3>
+              <span class="hint" data-i18n="Version / publish / rollback">Version / publish / rollback</span>
+            </div>
+            <table class="data-table">
+              <thead><tr><th data-i18n="Version">Version</th><th data-i18n="Status">Status</th><th data-i18n="Rollout">Rollout</th><th data-i18n="Operations">Operations</th></tr></thead>
+              <tbody id="releaseBody"></tbody>
+            </table>
+          </div>
+          <div class="card">
+            <div class="card-head">
+              <h3 data-i18n="Operating runtime">Operating runtime</h3>
+              <span id="operatingSummary" class="hint">—</span>
+            </div>
+            <table class="data-table">
+              <thead><tr><th data-i18n="Task">Task</th><th data-i18n="Capability">Capability</th><th data-i18n="Status">Status</th><th data-i18n="Priority">Priority</th><th></th></tr></thead>
+              <tbody id="operatingBody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="two-col">
+          <div class="card">
+            <div class="card-head">
+              <h3 data-i18n="Capability network and map">Capability network and map</h3>
+              <span id="capabilitySummary" class="hint">—</span>
+            </div>
+            <table class="data-table">
+              <thead><tr><th data-i18n="Capability">Capability</th><th data-i18n="Supply / demand">Supply / demand</th><th data-i18n="Coverage">Coverage</th><th data-i18n="Gap">Gap</th><th data-i18n="Priority">Priority</th></tr></thead>
+              <tbody id="capabilityBody"></tbody>
+            </table>
+          </div>
+          <div class="card">
+            <div class="card-head">
+              <h3 data-i18n="Data and integration gateway">Data and integration gateway</h3>
+              <button id="refreshDataBtn" class="secondary small" data-i18n="Refresh">Refresh</button>
+            </div>
+            <table class="data-table">
+              <thead><tr><th data-i18n="Object">Object</th><th data-i18n="Type">Type</th><th data-i18n="Status">Status</th></tr></thead>
+              <tbody id="dataBody"></tbody>
+            </table>
+            <p id="dataRuns" class="card-note">—</p>
+          </div>
+        </div>
+
+        <div class="two-col">
+          <div class="card">
+            <div class="card-head">
+              <h3>Agent Runtime</h3>
+              <span id="agentSummary" class="hint">—</span>
+            </div>
+            <table class="data-table">
+              <thead><tr><th>Agent / Run</th><th data-i18n="Goal">Goal</th><th data-i18n="Status">Status</th><th data-i18n="Steps">Steps</th><th data-i18n="Cost">Cost</th></tr></thead>
+              <tbody id="agentBody"></tbody>
+            </table>
+          </div>
+          <div class="card">
+            <div class="card-head">
+              <h3>Governance PDP / PAP / PEP</h3>
+              <button id="refreshGovernanceBtn" class="secondary small" data-i18n="Refresh">Refresh</button>
+            </div>
+            <table class="data-table">
+              <thead><tr><th data-i18n="Policy / risk">Policy / risk</th><th data-i18n="Effect">Effect</th><th data-i18n="Status">Status</th></tr></thead>
+              <tbody id="governanceBody"></tbody>
+            </table>
+            <p id="policySummary" class="card-note">—</p>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h3 data-i18n="Role Schema">Role Schema</h3>
+              <span class="hint" data-i18n="Trim fields and actions per role for the same entity; persisted server-side">Trim fields and actions per role for the same entity; persisted server-side</span>
+            </div>
+            <button id="refreshRoleSchemaBtn" class="secondary small" data-i18n="Refresh">Refresh</button>
+          </div>
+          <div class="form-grid">
+            <label class="field">
+              <span data-i18n="Entity type">Entity type</span>
+              <input id="roleSchemaEntity" autocomplete="off" placeholder="SalesOrder">
+            </label>
+            <label class="field">
+              <span data-i18n="Role">Role</span>
+              <input id="roleSchemaRole" autocomplete="off" placeholder="finance">
+            </label>
+            <label class="field">
+              <span data-i18n="Visible fields (comma-separated)">Visible fields (comma-separated)</span>
+              <input id="roleSchemaFields" autocomplete="off" placeholder="amount,state">
+            </label>
+            <label class="field">
+              <span data-i18n="Hidden fields (comma-separated)">Hidden fields (comma-separated)</span>
+              <input id="roleSchemaHidden" autocomplete="off" placeholder="customer_id">
+            </label>
+            <label class="field">
+              <span data-i18n="Allowed actions (comma-separated)">Allowed actions (comma-separated)</span>
+              <input id="roleSchemaActions" autocomplete="off" placeholder="ConfirmOrder">
+            </label>
+          </div>
+          <button id="saveRoleSchemaBtn" class="primary small" data-i18n="Save role schema">Save role schema</button>
+          <table class="data-table">
+            <thead><tr><th data-i18n="Entity">Entity</th><th data-i18n="Role">Role</th><th data-i18n="Visible fields">Visible fields</th><th data-i18n="Hidden fields">Hidden fields</th><th data-i18n="Actions">Actions</th></tr></thead>
+            <tbody id="roleSchemaBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+<div id="toast" class="toast hidden"></div>
+</body>
+</html>

@@ -1,0 +1,232 @@
+package runtime
+
+import (
+	"errors"
+	"fmt"
+	"sync"
+	"time"
+
+	"eoi/internal/kernel"
+	"eoi/internal/model"
+)
+
+var (
+	ErrNotFound   = errors.New("not found")
+	ErrTransition = errors.New("invalid transition")
+	ErrValidation = errors.New("validation failed")
+)
+
+type Actor struct {
+	ID   string `json:"id"`
+	Kind string `json:"kind"`
+}
+
+type Instance struct {
+	TenantID     string         `json:"tenant_id"`
+	TypeName     string         `json:"type_name"`
+	ID           string         `json:"id"`
+	ModelVersion string         `json:"model_version"`
+	State        string         `json:"state"`
+	Attributes   map[string]any `json:"attributes"`
+}
+
+type Event struct {
+	TenantID   string    `json:"tenant_id"`
+	TypeName   string    `json:"type_name"`
+	InstanceID string    `json:"instance_id"`
+	Command    string    `json:"command"`
+	From       string    `json:"from"`
+	To         string    `json:"to"`
+	ActorID    string    `json:"actor_id"`
+	ActorKind  string    `json:"actor_kind"`
+	At         time.Time `json:"at"`
+}
+
+type Engine struct {
+	mu        sync.RWMutex
+	packages  map[string]map[string]*model.Compiled
+	active    map[string]string
+	instances map[string]*Instance
+	events    []Event
+}
+
+func NewEngine() *Engine {
+	return &Engine{
+		packages:  map[string]map[string]*model.Compiled{},
+		active:    map[string]string{},
+		instances: map[string]*Instance{},
+	}
+}
+
+func (e *Engine) Load(tenantID string, c *model.Compiled) error {
+	if tenantID == "" || c == nil {
+		return fmt.Errorf("%w: tenant and package are required", ErrValidation)
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.packages[tenantID] == nil {
+		e.packages[tenantID] = map[string]*model.Compiled{}
+	}
+	if old, ok := e.packages[tenantID][c.Package.Version]; ok && old.Digest != c.Digest {
+		return fmt.Errorf("%w: model version %s already pinned with a different digest", ErrValidation, c.Package.Version)
+	}
+	e.packages[tenantID][c.Package.Version] = c
+	e.active[tenantID] = c.Package.Version
+	return nil
+}
+
+func (e *Engine) Create(tenantID, typeName, id string, attrs map[string]any) (*Instance, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	c, err := e.activePackageLocked(tenantID)
+	if err != nil {
+		return nil, err
+	}
+	entity, ok := c.Package.Entity(typeName)
+	if !ok {
+		return nil, fmt.Errorf("%w: entity %s", ErrNotFound, typeName)
+	}
+	if id == "" {
+		return nil, fmt.Errorf("%w: instance id is required", ErrValidation)
+	}
+	if err := validateAttributes(entity, attrs); err != nil {
+		return nil, err
+	}
+	key := instanceKey(tenantID, typeName, id)
+	if _, exists := e.instances[key]; exists {
+		return nil, fmt.Errorf("%w: instance %s/%s already exists", ErrValidation, typeName, id)
+	}
+	inst := &Instance{
+		TenantID:     tenantID,
+		TypeName:     typeName,
+		ID:           id,
+		ModelVersion: c.Package.Version,
+		State:        entity.Initial,
+		Attributes:   cloneMap(attrs),
+	}
+	e.instances[key] = inst
+	return cloneInstance(inst), nil
+}
+
+func (e *Engine) Execute(tenantID, typeName, id, command string, actor Actor) (*Instance, Event, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	key := instanceKey(tenantID, typeName, id)
+	inst, ok := e.instances[key]
+	if !ok {
+		return nil, Event{}, fmt.Errorf("%w: instance %s/%s", ErrNotFound, typeName, id)
+	}
+	c, ok := e.packages[tenantID][inst.ModelVersion]
+	if !ok {
+		return nil, Event{}, fmt.Errorf("%w: pinned model version %s", ErrNotFound, inst.ModelVersion)
+	}
+	cmd, ok := c.Package.Command(typeName, command)
+	if !ok {
+		return nil, Event{}, fmt.Errorf("%w: command %s on %s", ErrTransition, command, typeName)
+	}
+	allowed := false
+	for _, s := range cmd.From {
+		if inst.State == s {
+			allowed = true
+			break
+		}
+	}
+	if !allowed {
+		return nil, Event{}, fmt.Errorf("%w: %s cannot run from %s", ErrTransition, command, inst.State)
+	}
+	from := inst.State
+	inst.State = cmd.To
+	ev := Event{
+		TenantID: tenantID, TypeName: typeName, InstanceID: id,
+		Command: command, From: from, To: cmd.To,
+		ActorID: actor.ID, ActorKind: actor.Kind, At: time.Now().UTC(),
+	}
+	e.events = append(e.events, ev)
+	return cloneInstance(inst), ev, nil
+}
+
+func (e *Engine) Get(tenantID, typeName, id string) (*Instance, error) {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	inst, ok := e.instances[instanceKey(tenantID, typeName, id)]
+	if !ok {
+		return nil, fmt.Errorf("%w: instance %s/%s", ErrNotFound, typeName, id)
+	}
+	return cloneInstance(inst), nil
+}
+
+func (e *Engine) Version(tenantID, typeName string) (string, bool) {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	version, ok := e.active[tenantID]
+	if !ok {
+		return "", false
+	}
+	c, ok := e.packages[tenantID][version]
+	if !ok {
+		return "", false
+	}
+	_, ok = c.Package.Entity(typeName)
+	return version, ok
+}
+
+func (e *Engine) Events() []Event {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	out := make([]Event, len(e.events))
+	copy(out, e.events)
+	return out
+}
+
+func (e *Engine) activePackageLocked(tenantID string) (*model.Compiled, error) {
+	version, ok := e.active[tenantID]
+	if !ok {
+		return nil, fmt.Errorf("%w: tenant %s has no active model", ErrNotFound, tenantID)
+	}
+	c, ok := e.packages[tenantID][version]
+	if !ok {
+		return nil, fmt.Errorf("%w: active model %s", ErrNotFound, version)
+	}
+	return c, nil
+}
+
+func ValidateAttributes(entity kernel.Entity, attrs map[string]any) error {
+	return validateAttributes(entity, attrs)
+}
+
+func validateAttributes(entity kernel.Entity, attrs map[string]any) error {
+	declared := map[string]kernel.Attribute{}
+	for _, a := range entity.Attributes {
+		declared[a.Name] = a
+	}
+	for name := range attrs {
+		if _, ok := declared[name]; !ok {
+			return fmt.Errorf("%w: unknown attribute %s on %s", ErrValidation, name, entity.Name)
+		}
+	}
+	for _, a := range entity.Attributes {
+		v, ok := attrs[a.Name]
+		if a.Required && (!ok || v == nil || v == "") {
+			return fmt.Errorf("%w: attribute %s is required on %s", ErrValidation, a.Name, entity.Name)
+		}
+	}
+	return nil
+}
+
+func instanceKey(tenantID, typeName, id string) string {
+	return tenantID + "\x00" + typeName + "\x00" + id
+}
+
+func cloneMap(in map[string]any) map[string]any {
+	out := make(map[string]any, len(in))
+	for k, v := range in {
+		out[k] = v
+	}
+	return out
+}
+
+func cloneInstance(in *Instance) *Instance {
+	out := *in
+	out.Attributes = cloneMap(in.Attributes)
+	return &out
+}

@@ -1,0 +1,40 @@
+# Build and runtime output
+/bin/
+/artifacts/
+/backups/
+/.tmp-*/
+*.exe
+*.test
+*.out
+*.log
+*.dump
+*.tar.gz
+
+# Local configuration and secrets
+.env
+.env.*
+!.env.example
+deploy/.env
+deploy/local-pilot.env
+deploy/certs/*
+!deploy/certs/.gitkeep
+*.pem
+*.key
+*.crt
+*.p12
+*.pfx
+
+# Tooling
+/tools/observability/
+/tools/bin/
+node_modules/
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Local databases and scratch data
+/.tmp-pg/
+/.tmp-ha/
+/.tmp-nginx/
+/.tmp-commercial.env

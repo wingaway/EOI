@@ -1,0 +1,28 @@
+global:
+  resolve_timeout: 5m
+
+route:
+  receiver: eoi-oncall
+  group_by: ["alertname", "service", "environment"]
+  group_wait: 10s
+  group_interval: 5m
+  repeat_interval: 4h
+  routes:
+    - matchers: ["severity=critical"]
+      receiver: eoi-oncall
+      repeat_interval: 30m
+      continue: true
+
+inhibit_rules:
+  - source_matchers: ["alertname=eoi-core-down"]
+    target_matchers: ["service=eoi-core"]
+    equal: ["service", "environment"]
+
+receivers:
+  - name: eoi-oncall
+    webhook_configs:
+      # Durable relay: it journals every alert before optionally forwarding to
+      # EOI_ONCALL_URL. Keeping the default local avoids paging a SaaS by
+      # accident during a pilot.
+      - url: "http://127.0.0.1:18100/alerts/relay"
+        send_resolved: true

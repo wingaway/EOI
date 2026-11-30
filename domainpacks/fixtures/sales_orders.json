@@ -1,0 +1,5 @@
+[
+  {"order_id": "SO-1001", "customer_id": "C-001", "amount": 1280.5, "status": "confirmed"},
+  {"order_id": "SO-1002", "customer_id": "C-002", "amount": 860, "status": "draft"},
+  {"order_id": "SO-1003", "customer_id": "C-003", "amount": 2400, "status": "confirmed"}
+]

@@ -1,0 +1,24 @@
+issuer: http://127.0.0.1:5556/dex
+storage:
+  type: memory
+web:
+  http: 127.0.0.1:5556
+oauth2:
+  skipApprovalScreen: true
+  passwordConnector: local
+enablePasswordDB: true
+staticClients:
+  - id: eoi-core
+    name: EOI Core
+    secret: eoi-dex-secret
+    redirectURIs:
+      - http://127.0.0.1:18100/auth/oidc/callback
+staticPasswords:
+  - email: clinic-admin@example.com
+    username: clinic-admin
+    preferredUsername: clinic-admin
+    userID: clinic-admin-1
+    name: Clinic Admin
+    groups:
+      - admin
+    hash: "$2a$10$XA0LoTGY1UGN4q8U./dMLudaLmz2Or0CvqwuHp/1ZLEF2c2BTSn46"

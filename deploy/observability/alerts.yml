@@ -1,0 +1,63 @@
+groups:
+  - name: eoi-core-slo
+    rules:
+      - alert: EOICoreDown
+        expr: up{job="eoi-core"} == 0
+        for: 2m
+        labels:
+          severity: critical
+          service: eoi-core
+        annotations:
+          summary: "EOI Core metrics endpoint is down"
+          description: "Prometheus cannot scrape {{ $labels.instance }} for 2 minutes."
+          runbook: "deploy/observability/README.md#eoi-core-down"
+
+      - alert: EOIHTTP5xxRateHigh
+        expr: |
+          (sum(rate(eoi_http_requests_total{status=~"5.."}[5m]))
+            / clamp_min(sum(rate(eoi_http_requests_total[5m])), 0.001))
+            > 0.05
+        for: 10m
+        labels:
+          severity: critical
+          service: eoi-core
+        annotations:
+          summary: "EOI Core HTTP 5xx rate above 5%"
+          description: "5xx ratio is {{ $value | humanizePercentage }} over the last 5 minutes."
+          runbook: "deploy/observability/README.md#http-5xx"
+
+      - alert: EOIHTTPLatencyP95High
+        expr: |
+          histogram_quantile(0.95,
+            sum by (le) (rate(eoi_http_request_duration_seconds_bucket[5m]))
+          ) > 0.5
+        for: 10m
+        labels:
+          severity: warning
+          service: eoi-core
+        annotations:
+          summary: "EOI Core p95 latency above 500ms"
+          description: "p95 latency is {{ $value }}s over the last 5 minutes."
+          runbook: "deploy/observability/README.md#latency"
+
+      - alert: EOIHTTP429Burst
+        expr: sum(rate(eoi_http_requests_total{status="429"}[5m])) > 5
+        for: 5m
+        labels:
+          severity: warning
+          service: eoi-core
+        annotations:
+          summary: "EOI Core is rate limiting a sustained request burst"
+          description: "429 rate is {{ $value }} requests/second over the last 5 minutes."
+          runbook: "deploy/observability/README.md#rate-limit"
+
+      - alert: EOIInflightRequestsHigh
+        expr: eoi_http_inflight_requests > 100
+        for: 5m
+        labels:
+          severity: warning
+          service: eoi-core
+        annotations:
+          summary: "EOI Core has more than 100 in-flight requests"
+          description: "Current in-flight requests: {{ $value }}."
+          runbook: "deploy/observability/README.md#inflight"

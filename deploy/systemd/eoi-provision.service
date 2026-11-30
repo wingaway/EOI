@@ -1,0 +1,19 @@
+[Unit]
+Description=EOI Core tenant bootstrap
+After=network-online.target postgresql.service
+Requires=network-online.target
+
+[Service]
+Type=oneshot
+User=eoi
+Group=eoi
+EnvironmentFile=/etc/eoi-core/eoi-core.env
+ExecStart=/opt/eoi-core/current/eoi-core provision -dsn ${EOI_PG_OWNER_DSN} -tenant ${EOI_TENANT_ID} -name ${EOI_TENANT_NAME} -plan ${EOI_TENANT_PLAN} -pack /opt/eoi-core/domainpacks/${EOI_BOOTSTRAP_PACK}
+RemainAfterExit=true
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target

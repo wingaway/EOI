@@ -1,0 +1,115 @@
+{
+  "id": "manufacturing",
+  "version": "1.0.0",
+  "description": "Manufacturing domain pack: work-order release and completion through the same core kernel, with no core code changes.",
+  "entities": [
+    {
+      "name": "WorkOrder",
+      "initial": "planned",
+      "states": ["planned", "released", "in_progress", "completed", "on_hold"],
+      "attributes": [
+        {"name": "product_id", "type": "string", "required": true},
+        {"name": "quantity", "type": "decimal", "required": true},
+        {"name": "due_at", "type": "string", "required": true},
+        {"name": "line_id", "type": "string", "required": true}
+      ]
+    },
+    {
+      "name": "ProductionLine",
+      "initial": "available",
+      "states": ["available", "running", "maintenance"],
+      "attributes": [
+        {"name": "name", "type": "string", "required": true},
+        {"name": "capacity_per_hour", "type": "decimal", "required": true}
+      ]
+    }
+  ],
+  "commands": [
+    {"name": "ReleaseWorkOrder", "entity": "WorkOrder", "from": ["planned"], "to": "released", "permission": "mfg.release", "capability": "mfg.release", "risk": "R2"},
+    {"name": "StartWorkOrder", "entity": "WorkOrder", "from": ["released"], "to": "in_progress", "permission": "mfg.start", "capability": "mfg.produce", "risk": "R2"},
+    {"name": "CompleteWorkOrder", "entity": "WorkOrder", "from": ["in_progress"], "to": "completed", "permission": "mfg.complete", "capability": "mfg.produce", "risk": "R2"},
+    {"name": "HoldWorkOrder", "entity": "WorkOrder", "from": ["released", "in_progress"], "to": "on_hold", "permission": "mfg.hold", "capability": "mfg.hold", "risk": "R2"}
+  ],
+  "capabilities": [
+    {"id": "mfg.release", "environments": ["business", "human"]},
+    {"id": "mfg.produce", "environments": ["business", "human", "device"]},
+    {"id": "mfg.hold", "environments": ["business", "human"]}
+  ],
+  "metrics": [
+    {"id": "throughput", "name": "Throughput", "unit": "units/day", "target": 120},
+    {"id": "scrap_rate", "name": "Scrap rate", "unit": "%", "target": 2}
+  ],
+  "goals": [
+    {"id": "mfg_delivery", "name": "Deliver on time", "owner": "plant-owner", "capability": "mfg.produce", "metric": "throughput", "target": 120}
+  ],
+  "policies": [
+    {"id": "allow-mfg-actions", "name": "Allow manufacturing actions", "effect": "allow", "roles": ["admin", "operator"], "permissions": ["mfg.release", "mfg.start", "mfg.complete", "mfg.hold"]},
+    {"id": "deny-mfg-export", "name": "Deny shop-floor data export", "effect": "deny", "roles": ["operator"], "permissions": ["data.export"]}
+  ],
+  "workspaces": [
+    {
+      "id": "manufacturing-ops",
+      "name": "Manufacturing operations",
+      "kind": "operations",
+      "entity": "WorkOrder",
+      "roles": ["admin", "operator"],
+      "fields": ["product_id", "quantity", "due_at", "line_id", "state"],
+      "actions": [
+        {"name": "ReleaseWorkOrder", "permission": "mfg.release"},
+        {"name": "StartWorkOrder", "permission": "mfg.start"},
+        {"name": "CompleteWorkOrder", "permission": "mfg.complete"},
+        {"name": "HoldWorkOrder", "permission": "mfg.hold"}
+      ],
+      "sections": [
+        {"id": "overview", "title": "Overview", "type": "metric", "fields": ["product_id", "quantity", "due_at", "state"]},
+        {"id": "list", "title": "Work orders", "type": "list", "fields": ["product_id", "quantity", "due_at", "line_id", "state"]},
+        {"id": "detail", "title": "Detail", "type": "detail", "fields": ["product_id", "quantity", "due_at", "line_id", "state"]},
+        {"id": "form", "title": "Form", "type": "form", "fields": ["product_id", "quantity", "due_at", "line_id"]},
+        {"id": "actions", "title": "Actions", "type": "actions", "actions": ["ReleaseWorkOrder", "StartWorkOrder", "CompleteWorkOrder", "HoldWorkOrder"]}
+      ]
+    }
+  ],
+  "eom": {
+    "eom_id": "eom.manufacturing",
+    "version": "1.0.0",
+    "strategy_model": [
+      {"id": "strategy.mfg.delivery", "name": "Reliable delivery", "description": "Compete on reliable, measurable delivery rather than manual expediting", "refs": ["metric:throughput"]}
+    ],
+    "market_customer_model": [
+      {"id": "market.mfg.orders", "name": "Customer orders", "description": "Orders with due dates and line constraints", "refs": ["entity:WorkOrder"]}
+    ],
+    "value_proposition_model": [
+      {"id": "value.mfg.on_time", "name": "On-time production", "description": "Release and complete work orders with visible constraints", "refs": ["capability:mfg.produce", "metric:throughput"]}
+    ],
+    "business_model": [
+      {"id": "business.mfg.capacity", "name": "Capacity monetization", "description": "Revenue from planned capacity and throughput", "refs": ["entity:ProductionLine", "command:StartWorkOrder"]}
+    ],
+    "value_creation_model": [
+      {"id": "activity.mfg.release", "name": "Release work order", "description": "Check material and line readiness before release", "refs": ["command:ReleaseWorkOrder", "capability:mfg.release"]},
+      {"id": "activity.mfg.produce", "name": "Produce and complete", "description": "Run the work order and record completion", "refs": ["command:CompleteWorkOrder", "capability:mfg.produce"]}
+    ],
+    "capability_architecture": [
+      {"id": "capability.mfg.release", "name": "Work-order release", "refs": ["capability:mfg.release"]},
+      {"id": "capability.mfg.produce", "name": "Production execution", "refs": ["capability:mfg.produce"]}
+    ],
+    "operating_structure": [
+      {"id": "org.mfg.plant", "name": "Plant operations", "description": "Planners release orders; line operators execute them", "refs": ["workspace:manufacturing-ops", "entity:WorkOrder"]}
+    ],
+    "governance_model": [
+      {"id": "control.mfg.actions", "name": "Manufacturing action and export control", "refs": ["policy:allow-mfg-actions", "policy:deny-mfg-export"]}
+    ],
+    "performance_evolution_model": [
+      {"id": "metric.mfg.throughput", "name": "Throughput", "refs": ["metric:throughput"]},
+      {"id": "metric.mfg.scrap", "name": "Scrap rate", "refs": ["metric:scrap_rate"]}
+    ],
+    "links": [
+      {"from": "strategy.mfg.delivery", "to": "market.mfg.orders", "kind": "DependsOn", "description": "Delivery strategy depends on customer orders"},
+      {"from": "market.mfg.orders", "to": "value.mfg.on_time", "kind": "Requires", "description": "Orders require on-time production"},
+      {"from": "value.mfg.on_time", "to": "activity.mfg.release", "kind": "Creates", "description": "Value is created by releasing and executing work orders"},
+      {"from": "activity.mfg.produce", "to": "capability.mfg.produce", "kind": "Requires", "description": "Production requires the production capability"},
+      {"from": "capability.mfg.produce", "to": "org.mfg.plant", "kind": "Provides", "description": "Capability is organized in plant operations"},
+      {"from": "org.mfg.plant", "to": "metric.mfg.throughput", "kind": "Produces", "description": "Operations produce throughput"},
+      {"from": "control.mfg.actions", "to": "org.mfg.plant", "kind": "DependsOn", "description": "Governance bounds plant operations"}
+    ]
+  }
+}

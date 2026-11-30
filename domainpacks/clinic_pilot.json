@@ -1,0 +1,149 @@
+{
+  "id": "clinic_pilot",
+  "version": "1.0.0",
+  "description": "Clinic pilot: read real read-only PostgreSQL visits, promote to model entities, approve and execute a follow-up.",
+  "entities": [
+    {
+      "name": "ClinicVisit",
+      "initial": "scheduled",
+      "states": ["scheduled", "confirmed", "completed", "no_show", "follow_up"],
+      "attributes": [
+        {"name": "patient_id", "type": "string", "required": true},
+        {"name": "clinic_id", "type": "string", "required": true},
+        {"name": "appointment_at", "type": "string", "required": true},
+        {"name": "treatment", "type": "string", "required": true},
+        {"name": "amount", "type": "decimal", "required": true},
+        {"name": "source_status", "type": "string", "required": true}
+      ]
+    }
+  ],
+  "commands": [
+    {"name": "ConfirmVisit", "entity": "ClinicVisit", "from": ["scheduled"], "to": "confirmed", "permission": "clinic.confirm", "capability": "clinic.visit", "risk": "R1"},
+    {"name": "CompleteVisit", "entity": "ClinicVisit", "from": ["confirmed"], "to": "completed", "permission": "clinic.complete", "capability": "clinic.visit", "risk": "R2"},
+    {"name": "MarkNoShow", "entity": "ClinicVisit", "from": ["scheduled"], "to": "no_show", "permission": "clinic.mark_no_show", "capability": "clinic.visit", "risk": "R1"},
+    {"name": "ScheduleFollowUp", "entity": "ClinicVisit", "from": ["completed"], "to": "follow_up", "permission": "clinic.followup", "capability": "clinic.followup", "risk": "R2"}
+  ],
+  "capabilities": [
+    {"id": "clinic.visit", "environments": ["business"]},
+    {"id": "clinic.followup", "environments": ["business"]}
+  ],
+  "metrics": [
+    {"id": "visit_completion", "name": "Visit Completion Rate", "unit": "%", "target": 90},
+    {"id": "no_show_rate", "name": "No-show Rate", "unit": "%", "target": 5},
+    {"id": "followup_rate", "name": "Follow-up Rate", "unit": "%", "target": 80}
+  ],
+  "goals": [
+    {"id": "visit_completion_goal", "name": "Improve visit completion", "owner": "clinic-owner", "capability": "clinic.visit", "metric": "visit_completion", "target": 90}
+  ],
+  "rules": [
+    {"id": "visit_amount_non_negative", "name": "Visit amount must be non-negative", "kind": "constraint", "entity": "ClinicVisit", "expression": "self.amount >= 0", "effect": "require", "message": "visit amount must be non-negative"}
+  ],
+  "events": [
+    {"id": "clinic.visit.confirmed", "name": "Visit confirmed", "entity": "ClinicVisit", "command": "ConfirmVisit", "type": "ClinicVisit.Confirmed", "required_fields": ["patient_id"]}
+  ],
+  "activities": [
+    {"id": "visit_flow", "name": "Visit Execution", "goal": "visit_completion_goal", "capability": "clinic.visit", "tasks": [
+      {"id": "confirm", "name": "Confirm appointment", "capability": "clinic.visit"},
+      {"id": "complete", "name": "Complete visit", "capability": "clinic.visit", "depends_on": ["confirm"]}
+    ]}
+  ],
+  "orchestrations": [
+    {"id": "visit_flow_seq", "name": "Visit Sequence", "goal": "visit_completion_goal", "mode": "sequential", "activities": ["visit_flow"]}
+  ],
+  "capability_catalog": [
+    {"id": "clinic.visit", "name": "Clinic Visit Execution", "category": "clinic", "description": "Confirm, complete, or mark clinic visits", "risk": "R1", "environments": ["business"], "target_level": 4},
+    {"id": "clinic.followup", "name": "Follow-up", "category": "clinic", "description": "Schedule follow-up for completed visits", "risk": "R2", "environments": ["business"], "target_level": 3}
+  ],
+  "data_contracts": [
+    {
+      "id": "clinic_visits",
+      "name": "Clinic Visit Records",
+      "system_of_record": "clinic-postgres",
+      "classification": "confidential",
+      "fields": [
+        {"name": "visit_id", "type": "string", "classification": "internal", "required": true},
+        {"name": "patient_id", "type": "string", "classification": "confidential", "required": true},
+        {"name": "clinic_id", "type": "string", "classification": "internal", "required": true},
+        {"name": "appointment_at", "type": "string", "classification": "internal", "required": true},
+        {"name": "treatment", "type": "string", "classification": "internal", "required": true},
+        {"name": "amount", "type": "decimal", "classification": "confidential", "required": true},
+        {"name": "status", "type": "string", "classification": "internal", "required": true}
+      ]
+    }
+  ],
+  "policies": [
+    {"id": "allow-clinic-actions", "name": "Allow clinic pilot actions", "effect": "allow", "roles": ["admin"], "permissions": ["clinic.confirm", "clinic.complete", "clinic.mark_no_show", "clinic.followup"]},
+    {"id": "allow-entity-write", "name": "Allow clinic form edits", "effect": "allow", "roles": ["admin"], "permissions": ["entity.write"]},
+    {"id": "allow-data-read", "name": "Allow clinic data reads", "effect": "allow", "roles": ["admin"], "permissions": ["data.read"]},
+    {"id": "deny-export", "name": "Deny restricted data export", "effect": "deny", "permissions": ["data.export"], "data_classes": ["restricted"]}
+  ],
+  "workspaces": [
+    {
+      "id": "clinic-ops",
+      "name": "Clinic Operations",
+      "kind": "operations",
+      "entity": "ClinicVisit",
+      "roles": ["admin"],
+      "fields": ["patient_id", "clinic_id", "appointment_at", "treatment", "amount", "source_status", "state"],
+      "actions": [
+        {"name": "ConfirmVisit", "permission": "clinic.confirm"},
+        {"name": "CompleteVisit", "permission": "clinic.complete"},
+        {"name": "ScheduleFollowUp", "permission": "clinic.followup"}
+      ],
+      "sections": [
+        {"id": "overview", "title": "Overview", "type": "metric", "fields": ["patient_id", "clinic_id", "appointment_at", "treatment", "amount", "source_status", "state"]},
+        {"id": "list", "title": "Visit List", "type": "list", "fields": ["patient_id", "clinic_id", "appointment_at", "treatment", "source_status", "state"]},
+        {"id": "detail", "title": "Details", "type": "detail", "fields": ["patient_id", "clinic_id", "appointment_at", "treatment", "amount", "source_status", "state"]},
+        {"id": "form", "title": "Form", "type": "form", "fields": ["patient_id", "clinic_id", "appointment_at", "treatment", "amount", "source_status"]},
+        {"id": "actions", "title": "Actions", "type": "actions", "actions": ["ConfirmVisit", "CompleteVisit", "ScheduleFollowUp"]},
+        {"id": "timeline", "title": "Timeline", "type": "timeline", "fields": ["state"]}
+      ]
+    }
+  ],
+  "eom": {
+    "eom_id": "eom.clinic.pilot",
+    "version": "1.0.0",
+    "strategy_model": [
+      {"id": "strategy.clinic.growth", "name": "Clinic Growth and Follow-up", "description": "Improve clinic outcomes through visit completion and follow-up", "owner": "clinic-owner", "refs": ["metric:visit_completion", "metric:followup_rate"]}
+    ],
+    "market_customer_model": [
+      {"id": "market.clinic.patients", "name": "Clinic Patients", "description": "Patients across booking, arrival, and follow-up", "refs": ["entity:ClinicVisit"]}
+    ],
+    "value_proposition_model": [
+      {"id": "value.clinic.care", "name": "Continuous Clinic Care", "description": "Continuous service from visit confirmation to follow-up", "refs": ["capability:clinic.followup", "metric:followup_rate"]}
+    ],
+    "business_model": [
+      {"id": "business.clinic.revenue", "name": "Treatment and Follow-up Revenue", "description": "Treatment revenue is primary; follow-up contributes long-term value", "refs": ["entity:ClinicVisit", "command:ConfirmVisit"]}
+    ],
+    "value_creation_model": [
+      {"id": "activity.clinic.visit", "name": "Confirm and Complete Visits", "description": "Front desk confirms appointments; clinicians complete treatment", "refs": ["command:ConfirmVisit", "command:CompleteVisit"]},
+      {"id": "activity.clinic.followup", "name": "Follow-up Scheduling", "description": "Schedule follow-up for completed visits", "refs": ["command:ScheduleFollowUp", "capability:clinic.followup"]}
+    ],
+    "capability_architecture": [
+      {"id": "capability.clinic.visit", "name": "Clinic Visit Execution", "refs": ["capability:clinic.visit"]},
+      {"id": "capability.clinic.followup", "name": "Follow-up", "refs": ["capability:clinic.followup"]}
+    ],
+    "operating_structure": [
+      {"id": "org.clinic.frontdesk", "name": "Clinic Front Desk and Operations", "description": "Owns appointment confirmation, visit progression, and follow-up scheduling", "refs": ["workspace:clinic-ops", "entity:ClinicVisit"]}
+    ],
+    "governance_model": [
+      {"id": "control.clinic.actions", "name": "Clinic Action Permissions and Data Export Controls", "refs": ["policy:allow-clinic-actions", "policy:deny-export"]}
+    ],
+    "performance_evolution_model": [
+      {"id": "metric.clinic.visit_completion", "name": "Visit Completion Rate", "refs": ["metric:visit_completion"]},
+      {"id": "metric.clinic.followup_rate", "name": "Follow-up Rate", "refs": ["metric:followup_rate"]}
+    ],
+    "links": [
+      {"from": "strategy.clinic.growth", "to": "market.clinic.patients", "kind": "DependsOn", "description": "Growth depends on the patient market"},
+      {"from": "market.clinic.patients", "to": "value.clinic.care", "kind": "Requires", "description": "Patients require continuous care"},
+      {"from": "value.clinic.care", "to": "activity.clinic.followup", "kind": "Creates", "description": "Continuous care is created by follow-up activities"},
+      {"from": "activity.clinic.visit", "to": "capability.clinic.visit", "kind": "Requires", "description": "Visit activities require visit execution capability"},
+      {"from": "activity.clinic.followup", "to": "capability.clinic.followup", "kind": "Requires", "description": "Follow-up activities require follow-up capability"},
+      {"from": "activity.clinic.visit", "to": "business.clinic.revenue", "kind": "Produces", "description": "Visit activities generate treatment revenue"},
+      {"from": "capability.clinic.visit", "to": "org.clinic.frontdesk", "kind": "Provides", "description": "Visit capability is provided by the front desk and operations"},
+      {"from": "org.clinic.frontdesk", "to": "control.clinic.actions", "kind": "Requires", "description": "Operating actions are governed"},
+      {"from": "metric.clinic.visit_completion", "to": "strategy.clinic.growth", "kind": "Measures", "description": "Visit completion measures growth outcomes"},
+      {"from": "metric.clinic.followup_rate", "to": "value.clinic.care", "kind": "Measures", "description": "Follow-up rate measures continuous care"}
+    ]
+  }
+}
