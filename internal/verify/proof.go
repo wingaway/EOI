@@ -22,6 +22,7 @@ type InvariantStatus string
 const (
 	Passed    InvariantStatus = "pass"
 	Failed    InvariantStatus = "fail"
+	Warned    InvariantStatus = "warn"
 	Unchecked InvariantStatus = "unchecked"
 	Waived    InvariantStatus = "waived"
 )
@@ -175,6 +176,9 @@ func Prove(pkg kernel.Package, script *Script, strict bool, waived []string) Pro
 			}
 		default:
 			result.Status, result.Message = Unchecked, "invariant not implemented"
+		}
+		if result.Status == Failed && spec.Severity == Warning {
+			result.Status = Warned
 		}
 		if waiveSet[spec.ID] {
 			result.Status = Waived

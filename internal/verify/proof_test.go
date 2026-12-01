@@ -40,6 +40,9 @@ func TestProveRunsScriptAgainstBothInterpreters(t *testing.T) {
 	if statuses["I7.script-determinism"] != Passed || statuses["I8.trace-equivalence"] != Passed {
 		t.Fatalf("script invariants = %+v", statuses)
 	}
+	if statuses["I3.event-contract"] != Warned {
+		t.Fatalf("warning invariant = %s, want warn", statuses["I3.event-contract"])
+	}
 }
 
 func TestProveMarksMissingScriptUncheckedAndStrictFails(t *testing.T) {

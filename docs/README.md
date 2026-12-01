@@ -44,7 +44,7 @@ go run ./cmd/eoi-core verify -pack spec/self-model.json \
 go run ./cmd/eoi-core project -pack spec/self-model.json -role architect -out artifacts/self-projection.html
 ```
 
-`verify` reports invariants I1–I8: compilation, authority, event contracts, projection, goal accountability, ERL differential, script determinism and reference/runtime trace equivalence. A check that was not executed is `unchecked`, never silently `pass`; `-strict` turns warnings and unchecked invariants into failures.
+`verify` reports invariants I1–I8: compilation, authority, event contracts, projection, goal accountability, ERL differential, script determinism and reference/runtime trace equivalence. A completeness gap appears as `warn`; a hard failure appears as `fail`; a check that was not executed is `unchecked`, never silently `pass`. `-strict` turns `warn` and `unchecked` invariants into failures.
 
 
 ## Chinese archive
