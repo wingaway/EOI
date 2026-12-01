@@ -53,7 +53,7 @@ func DraftModelMulti(u *Understanding, opts DraftOptions, specs []DraftEntitySpe
 	if merged == nil {
 		return nil, fmt.Errorf("%w: no entity spec produced a draft", ErrModelDraft)
 	}
-	attachDraftAnchors(merged.Package.EOM, anchors[1:])
+	attachDraftAnchors(merged.Package.EOM, anchors[1:], opts.AccountableOwner)
 	report, err := model.CompileDetailed(merged.Package)
 	merged.Compilation = report
 	if err != nil {
@@ -89,9 +89,9 @@ func sanitizeIdentifier(value string) string {
 }
 
 func anchorFromSpec(spec DraftEntitySpec) draftAnchor {
-	entity := sanitizeIdentifier(spec.Entity)
+	entity := pascalFrom(strings.TrimSpace(spec.Entity))
 	if entity == "" {
-		entity = "record"
+		entity = "Record"
 	}
 	open := spec.Open
 	if open == "" {
@@ -139,29 +139,30 @@ func mergeDraftPackage(dst *kernel.Package, src kernel.Package, anchor draftAnch
 	dst.Goals = append(dst.Goals, src.Goals...)
 	dst.Workspaces = append(dst.Workspaces, src.Workspaces...)
 	dst.Policies = append(dst.Policies, src.Policies...)
+	dst.DataContracts = append(dst.DataContracts, src.DataContracts...)
 	dst.Relations = append(dst.Relations, kernel.Relation{
 		Name: "serves_" + anchor.Entity, From: dst.Entities[0].Name, To: anchor.Entity, Cardinality: "many",
 	})
 }
 
-func attachDraftAnchors(eom *kernel.EnterpriseModel, anchors []draftAnchor) {
+func attachDraftAnchors(eom *kernel.EnterpriseModel, anchors []draftAnchor, owner string) {
 	if eom == nil {
 		return
 	}
 	for _, anchor := range anchors {
-		attachDraftAnchor(eom, anchor)
+		attachDraftAnchor(eom, anchor, owner)
 	}
 }
 
-func attachDraftAnchor(eom *kernel.EnterpriseModel, anchor draftAnchor) {
+func attachDraftAnchor(eom *kernel.EnterpriseModel, anchor draftAnchor, owner string) {
 	if len(eom.StrategyModel) > 0 {
 		eom.StrategyModel[0].Refs = appendUnique(eom.StrategyModel[0].Refs, "metric:"+anchor.MetricID)
 	}
 	creation := kernel.EOMElement{
 		ID: "eom.creation." + sanitizeIdentifier(anchor.Entity), Name: "Operate " + anchor.Entity,
-		Description: "Executable value-creation activity for " + anchor.Entity,
-		Refs:        []string{"command:" + anchor.Open, "capability:" + anchor.CapOpen},
-		Provenance:  &kernel.EOMProvenance{SourceType: "generated", Approval: kernel.EOMApproval{Status: "pending"}, Confidence: 70},
+		Description: "Executable value-creation activity for " + anchor.Entity, Owner: owner,
+		Refs:       []string{"command:" + anchor.Open, "capability:" + anchor.CapOpen},
+		Provenance: &kernel.EOMProvenance{SourceType: "generated", Approval: kernel.EOMApproval{Status: "pending"}, Confidence: 70},
 	}
 	eom.ValueCreationModel = append(eom.ValueCreationModel, creation)
 	if len(eom.CapabilityArchitecture) > 0 {

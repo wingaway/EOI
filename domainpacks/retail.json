@@ -83,8 +83,8 @@
       {"id": "business.retail.margin", "name": "Sell-through and margin", "description": "Revenue depends on sell-through, not merely ordered quantity", "refs": ["entity:Replenishment", "command:OrderReplenishment"]}
     ],
     "value_creation_model": [
-      {"id": "activity.retail.suggest", "name": "Suggest and approve replenishment", "description": "A store manager approves a suggested replenishment", "refs": ["command:ApproveReplenishment", "capability:retail.replenish"]},
-      {"id": "activity.retail.receive", "name": "Order and receive", "description": "Order from the supplier and receive at the store", "refs": ["command:ReceiveReplenishment", "capability:retail.receive"]}
+      {"id": "activity.retail.suggest", "name": "Suggest and approve replenishment", "description": "A store manager approves a suggested replenishment", "owner": "human:store-manager", "refs": ["command:ApproveReplenishment", "capability:retail.replenish"]},
+      {"id": "activity.retail.receive", "name": "Order and receive", "description": "Order from the supplier and receive at the store", "owner": "human:receiving-manager", "refs": ["command:ReceiveReplenishment", "capability:retail.receive"]}
     ],
     "capability_architecture": [
       {"id": "capability.retail.replenish", "name": "Replenishment", "refs": ["capability:retail.replenish"]},
@@ -109,5 +109,17 @@
       {"from": "org.retail.store", "to": "metric.retail.stockout", "kind": "Produces", "description": "Operations produce availability results"},
       {"from": "control.retail.actions", "to": "org.retail.store", "kind": "DependsOn", "description": "Governance bounds store operations"}
     ]
-  }
+  },
+  "data_contracts": [
+    {"id": "replenishments", "name": "Replenishment", "system_of_record": "retail-erp", "classification": "internal", "fields": [
+      {"name": "store_id", "type": "string", "classification": "internal", "required": true},
+      {"name": "sku", "type": "string", "classification": "internal", "required": true},
+      {"name": "quantity", "type": "decimal", "classification": "internal", "required": true},
+      {"name": "supplier_id", "type": "string", "classification": "internal", "required": true}
+    ]},
+    {"id": "stores", "name": "Store", "system_of_record": "retail-erp", "classification": "internal", "fields": [
+      {"name": "name", "type": "string", "classification": "internal", "required": true},
+      {"name": "region", "type": "string", "classification": "internal", "required": true}
+    ]}
+  ]
 }

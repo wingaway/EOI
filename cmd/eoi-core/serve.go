@@ -217,6 +217,8 @@ func runServe(args []string) error {
 	providerInterval := fs.Int("provider-interval", envInt("EOI_PROVIDER_INTERVAL", 5), "provider worker poll interval in seconds")
 	asyncWorker := fs.Bool("eep-async-worker", envBool("EOI_EEP_ASYNC_WORKER", true), "run the asynchronous EEP session worker")
 	asyncInterval := fs.Int("eep-async-interval", envInt("EOI_EEP_ASYNC_INTERVAL", 2), "EEP async worker poll interval in seconds")
+	operatingWorker := fs.Bool("operating-worker", envBool("EOI_OPERATING_WORKER", false), "run the objective runtime scheduler worker")
+	operatingInterval := fs.Int("operating-interval", envInt("EOI_OPERATING_INTERVAL", 5), "objective scheduler poll interval in seconds")
 	alertWebhook := fs.String("alert-webhook", os.Getenv("EOI_ALERT_WEBHOOK_URL"), "operational alert webhook URL; empty disables alerts")
 	alertSecret := fs.String("alert-secret", os.Getenv("EOI_ALERT_WEBHOOK_SECRET"), "HMAC secret for alert webhook signatures")
 	alertInterval := fs.Int("alert-interval", envInt("EOI_ALERT_INTERVAL", 60), "alert watcher interval in seconds")
@@ -480,6 +482,33 @@ func runServe(args []string) error {
 			}
 		}()
 		log.Printf("eep async worker started interval=%ds", *asyncInterval)
+	}
+	if *operatingWorker {
+		go func() {
+			ticker := time.NewTicker(time.Duration(*operatingInterval) * time.Second)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-workerCtx.Done():
+					return
+				case <-ticker.C:
+					for _, tenant := range tenants {
+						stepCtx, cancel := context.WithTimeout(workerCtx, 30*time.Second)
+						results, err := svc.StepActiveObjectives(stepCtx, tenant)
+						if err != nil {
+							log.Printf("operating scheduler %s: %v", tenant, err)
+						}
+						for _, result := range results {
+							for task, failure := range result.Failures {
+								log.Printf("operating scheduler %s task %s: %s", tenant, task, failure)
+							}
+						}
+						cancel()
+					}
+				}
+			}
+		}()
+		log.Printf("operating scheduler started interval=%ds", *operatingInterval)
 	}
 	svc.StartFailureSpoolReplay(workerCtx, 30*time.Second)
 	if strings.TrimSpace(*alertWebhook) != "" {

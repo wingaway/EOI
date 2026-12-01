@@ -62,7 +62,17 @@ func (s *Service) ListRoleSchemas(ctx context.Context, tenantID string) ([]exper
 		}
 		return rows.Err()
 	})
-	return out, err
+	if err != nil {
+		return nil, err
+	}
+	// A fresh tenant has no stored role schemas. Deriving them from the active
+	// model is the default experience contract; a stored row only overrides it.
+	if len(out) == 0 {
+		if generated, genErr := s.GenerateExperienceSchema(ctx, tenantID, false); genErr == nil && generated != nil {
+			out = generated.Roles
+		}
+	}
+	return out, nil
 }
 
 func (s *Service) RoleSchema(ctx context.Context, tenantID, entityType, role string) (*experience.RoleSchema, error) {

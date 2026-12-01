@@ -17,6 +17,7 @@ import (
 	"eoi/internal/kernel"
 	"eoi/internal/model"
 	"eoi/internal/operating"
+	"eoi/internal/organization"
 	"eoi/internal/pg"
 	"eoi/internal/toolgateway"
 )
@@ -35,6 +36,8 @@ type FullBackend interface {
 	ActivateModelRelease(ctx context.Context, tenantID, version, actor string) (*pg.ModelRelease, error)
 	RollbackModelRelease(ctx context.Context, tenantID, version, actor string) (*pg.ModelRelease, error)
 	ModelDiff(ctx context.Context, tenantID, baseVersion, nextVersion string) (*model.Diff, *model.Impact, error)
+	PreviewModelMigration(ctx context.Context, tenantID, fromVersion, toVersion string) (*pg.MigrationPreview, error)
+	RunModelMigration(ctx context.Context, tenantID, fromVersion, toVersion, mode string, percent int, actor string) (*pg.MigrationRun, error)
 
 	CreateOperatingGoal(ctx context.Context, tenantID string, goal operating.Goal) (*operating.Goal, error)
 	ListOperatingGoals(ctx context.Context, tenantID string) ([]operating.Goal, error)
@@ -55,6 +58,7 @@ type FullBackend interface {
 	UpdateOperatingTask(ctx context.Context, tenantID, taskID, status string) (*operating.Task, error)
 	DispatchOperatingTask(ctx context.Context, tenantID, taskID, requestID string) (*operating.Task, []string, error)
 	DispatchOperatingTaskWithInput(ctx context.Context, tenantID, taskID, requestID string, input map[string]any) (*operating.Task, []string, error)
+	StepOperatingObjective(ctx context.Context, tenantID, objectiveID string, conditions operating.ConditionContext) (*pg.OperatingStepResult, error)
 
 	EEPSessions(ctx context.Context, tenantID string) ([]eep.Session, error)
 	EEPSession(ctx context.Context, tenantID, sessionID string) (*eep.Session, error)
@@ -68,6 +72,10 @@ type FullBackend interface {
 	PutCapabilityProvider(ctx context.Context, tenantID string, p capability.Manifest) (*capability.Manifest, error)
 	ListCapabilityProviders(ctx context.Context, tenantID string) ([]capability.Manifest, error)
 	CapabilityMap(ctx context.Context, tenantID string) (*capability.Map, error)
+	CapabilityPortfolioAssessment(ctx context.Context, tenantID string, demand map[string]int, compositions []capability.Composition) (*pg.CapabilityPortfolioView, error)
+	SaveCapabilityPortfolioRecord(ctx context.Context, tenantID string, view pg.CapabilityPortfolioView) (*capability.PortfolioAssessment, error)
+	PutAccountabilityAssignment(ctx context.Context, tenantID string, a kernel.AccountabilityAssignment) (*kernel.AccountabilityAssignment, error)
+	ListAccountabilityAssignments(ctx context.Context, tenantID, capabilityID string) ([]kernel.AccountabilityAssignment, error)
 	SaveCapabilityBindings(ctx context.Context, tenantID string, bindings []capability.Binding) error
 	ListCapabilityBindings(ctx context.Context, tenantID string) ([]capability.Binding, error)
 	PutCapabilityScore(ctx context.Context, tenantID, capabilityID string, score int, evidence map[string]any) error
@@ -85,6 +93,8 @@ type FullBackend interface {
 	PutRoleSchema(ctx context.Context, tenantID string, schema experience.RoleSchema) (*experience.RoleSchema, error)
 	ListRoleSchemas(ctx context.Context, tenantID string) ([]experience.RoleSchema, error)
 	RoleSchema(ctx context.Context, tenantID, entityType, role string) (*experience.RoleSchema, error)
+	GenerateExperienceSchema(ctx context.Context, tenantID string, install bool) (*experience.ModelSchema, error)
+	ConsolidateGroup(ctx context.Context, tenantID string, group organization.Group, transactions []organization.InternalTransaction) (*organization.ConsolidationReport, error)
 	PutSCIMUser(ctx context.Context, tenantID string, u enterprise.SCIMUser) (*enterprise.SCIMUser, error)
 	SCIMUser(ctx context.Context, tenantID, userID string) (*enterprise.SCIMUser, error)
 	ListSCIMUsers(ctx context.Context, tenantID, filter string) ([]enterprise.SCIMUser, error)
@@ -724,17 +734,11 @@ func (s *Server) capabilityPortfolio(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.fullAuth(w, r, tenant, "capability.read"); !ok {
 		return
 	}
-	defs, err := s.full.ListCapabilityDefinitions(r.Context(), tenant)
+	portfolio, err := s.full.CapabilityPortfolioAssessment(r.Context(), tenant, nil, nil)
 	if err != nil {
 		writeAppError(w, err)
 		return
 	}
-	providers, err := s.full.ListCapabilityProviders(r.Context(), tenant)
-	if err != nil {
-		writeAppError(w, err)
-		return
-	}
-	portfolio := capability.BuildPortfolio(tenant, defs, providers)
 	if err := s.full.SaveCapabilityBindings(r.Context(), tenant, portfolio.Bindings); err != nil {
 		writeAppError(w, err)
 		return

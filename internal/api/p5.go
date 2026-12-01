@@ -124,6 +124,7 @@ func (s *Server) p5Routes() {
 	s.mux.HandleFunc("POST /v1/tenants/{tenant}/intelligence/understand", s.p5Understand)
 	s.mux.HandleFunc("GET /v1/tenants/{tenant}/intelligence/understandings/{understanding}", s.p5Understanding)
 	s.mux.HandleFunc("POST /v1/tenants/{tenant}/intelligence/drafts", s.p5Draft)
+	s.mux.HandleFunc("POST /v1/tenants/{tenant}/intelligence/drafts/multi", s.p5DraftMulti)
 	s.mux.HandleFunc("GET /v1/tenants/{tenant}/intelligence/drafts", s.p5Drafts)
 	s.mux.HandleFunc("GET /v1/tenants/{tenant}/intelligence/drafts/{draft}", s.p5DraftGet)
 	s.mux.HandleFunc("POST /v1/tenants/{tenant}/intelligence/analyze", s.p5Analyze)
@@ -293,6 +294,62 @@ func (s *Server) p5Draft(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	draft, err := intelligence.DraftModelWithLLM(r.Context(), u, intelligence.DraftOptions{ID: body.ID, AccountableOwner: body.AccountableOwner, Version: body.Version}, s.p5.llm())
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error(), "draft": draft})
+		return
+	}
+	if store, has := s.p5.store.(P5IntelligenceStore); has {
+		saved, err := store.SaveModelDraft(r.Context(), *draft)
+		if err != nil {
+			writeAppError(w, err)
+			return
+		}
+		draft = saved
+	}
+	s.p5.mu.Lock()
+	if s.p5.drafts[tenant] == nil {
+		s.p5.drafts[tenant] = map[string]*intelligence.ModelDraft{}
+	}
+	s.p5.drafts[tenant][draft.ID] = draft
+	s.p5.mu.Unlock()
+	writeJSON(w, http.StatusCreated, draft)
+}
+
+func (s *Server) p5DraftMulti(w http.ResponseWriter, r *http.Request) {
+	tenant, _, ok := s.p5auth(w, r, "intelligence.manage")
+	if !ok {
+		return
+	}
+	var body struct {
+		UnderstandingID  string                         `json:"understanding_id"`
+		ID               string                         `json:"id"`
+		AccountableOwner string                         `json:"accountable_owner"`
+		Version          string                         `json:"version"`
+		Entities         []intelligence.DraftEntitySpec `json:"entities"`
+	}
+	if !decodeJSON(w, r, &body) {
+		return
+	}
+	if err := humanOwner(body.AccountableOwner); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	s.p5.mu.RLock()
+	u := s.p5.understandings[tenant][body.UnderstandingID]
+	s.p5.mu.RUnlock()
+	if u == nil {
+		if store, has := s.p5.store.(P5IntelligenceStore); has {
+			stored, err := store.GetUnderstanding(r.Context(), tenant, body.UnderstandingID)
+			if err == nil {
+				u = stored
+			}
+		}
+	}
+	if u == nil {
+		writeError(w, http.StatusNotFound, "understanding not found")
+		return
+	}
+	draft, err := intelligence.DraftModelMulti(u, intelligence.DraftOptions{ID: body.ID, AccountableOwner: body.AccountableOwner, Version: body.Version}, body.Entities)
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error(), "draft": draft})
 		return

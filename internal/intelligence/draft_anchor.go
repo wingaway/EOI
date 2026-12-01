@@ -216,6 +216,9 @@ func DraftModelWithLLM(ctx context.Context, u *Understanding, opts DraftOptions,
 }
 
 func proposeDraftAnchor(ctx context.Context, u *Understanding, c JSONCompleter) (draftAnchor, error) {
+	if _, err := GuardSources(u.Sources); err != nil {
+		return draftAnchor{}, err
+	}
 	facts, err := json.Marshal(u.Facts)
 	if err != nil {
 		return draftAnchor{}, err

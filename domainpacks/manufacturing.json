@@ -85,8 +85,8 @@
       {"id": "business.mfg.capacity", "name": "Capacity monetization", "description": "Revenue from planned capacity and throughput", "refs": ["entity:ProductionLine", "command:StartWorkOrder"]}
     ],
     "value_creation_model": [
-      {"id": "activity.mfg.release", "name": "Release work order", "description": "Check material and line readiness before release", "refs": ["command:ReleaseWorkOrder", "capability:mfg.release"]},
-      {"id": "activity.mfg.produce", "name": "Produce and complete", "description": "Run the work order and record completion", "refs": ["command:CompleteWorkOrder", "capability:mfg.produce"]}
+      {"id": "activity.mfg.release", "name": "Release work order", "description": "Check material and line readiness before release", "owner": "human:plant-planner", "refs": ["command:ReleaseWorkOrder", "capability:mfg.release"]},
+      {"id": "activity.mfg.produce", "name": "Produce and complete", "description": "Run the work order and record completion", "owner": "human:line-supervisor", "refs": ["command:CompleteWorkOrder", "capability:mfg.produce"]}
     ],
     "capability_architecture": [
       {"id": "capability.mfg.release", "name": "Work-order release", "refs": ["capability:mfg.release"]},
@@ -111,5 +111,17 @@
       {"from": "org.mfg.plant", "to": "metric.mfg.throughput", "kind": "Produces", "description": "Operations produce throughput"},
       {"from": "control.mfg.actions", "to": "org.mfg.plant", "kind": "DependsOn", "description": "Governance bounds plant operations"}
     ]
-  }
+  },
+  "data_contracts": [
+    {"id": "work_orders", "name": "WorkOrder", "system_of_record": "mes", "classification": "internal", "fields": [
+      {"name": "product_id", "type": "string", "classification": "internal", "required": true},
+      {"name": "quantity", "type": "decimal", "classification": "internal", "required": true},
+      {"name": "due_at", "type": "string", "classification": "internal", "required": true},
+      {"name": "line_id", "type": "string", "classification": "internal", "required": true}
+    ]},
+    {"id": "production_lines", "name": "ProductionLine", "system_of_record": "mes", "classification": "internal", "fields": [
+      {"name": "name", "type": "string", "classification": "internal", "required": true},
+      {"name": "capacity_per_hour", "type": "decimal", "classification": "internal", "required": true}
+    ]}
+  ]
 }

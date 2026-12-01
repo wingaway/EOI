@@ -754,7 +754,7 @@ func (s *Service) DispatchOperatingTaskWithInput(ctx context.Context, tenantID, 
 			tenantID, executionID, taskID, t.ActivityID, providerID, providerKind, requestID); err != nil {
 			return err
 		}
-		payload := map[string]any{"task_id": t.ID, "activity_id": t.ActivityID, "capability": t.Capability, "request_id": requestID, "risk": t.Risk, "execution_id": executionID}
+		payload := map[string]any{"task_id": t.ID, "activity_id": t.ActivityID, "capability": t.Capability, "owner": t.Owner, "request_id": requestID, "risk": t.Risk, "execution_id": executionID}
 		for key, value := range t.Input {
 			// Runtime identity fields win: a task input can never rewrite the
 			// execution it belongs to.

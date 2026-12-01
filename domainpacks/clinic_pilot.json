@@ -116,8 +116,8 @@
       {"id": "business.clinic.revenue", "name": "Treatment and Follow-up Revenue", "description": "Treatment revenue is primary; follow-up contributes long-term value", "refs": ["entity:ClinicVisit", "command:ConfirmVisit"]}
     ],
     "value_creation_model": [
-      {"id": "activity.clinic.visit", "name": "Confirm and Complete Visits", "description": "Front desk confirms appointments; clinicians complete treatment", "refs": ["command:ConfirmVisit", "command:CompleteVisit"]},
-      {"id": "activity.clinic.followup", "name": "Follow-up Scheduling", "description": "Schedule follow-up for completed visits", "refs": ["command:ScheduleFollowUp", "capability:clinic.followup"]}
+      {"id": "activity.clinic.visit", "name": "Confirm and Complete Visits", "description": "Front desk confirms appointments; clinicians complete treatment", "owner": "human:clinic-operations-owner", "refs": ["command:ConfirmVisit", "command:CompleteVisit"]},
+      {"id": "activity.clinic.followup", "name": "Follow-up Scheduling", "description": "Schedule follow-up for completed visits", "owner": "human:clinic-followup-owner", "refs": ["command:ScheduleFollowUp", "capability:clinic.followup"]}
     ],
     "capability_architecture": [
       {"id": "capability.clinic.visit", "name": "Clinic Visit Execution", "refs": ["capability:clinic.visit"]},

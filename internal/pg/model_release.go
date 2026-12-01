@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -36,6 +37,9 @@ func (s *Service) deriveModelReleaseTx(ctx context.Context, tx pgx.Tx, tenantID 
 	if err := json.Unmarshal(raw, &pkg); err != nil {
 		return "", fmt.Errorf("decode active package: %w", err)
 	}
+	// Keep the pre-change package for the field-level migration plan. The
+	// draft must be reviewable as a data migration, not only as a compile result.
+	basePackage := pkg
 	version, err := nextModelVersion(activeVersion)
 	if err != nil {
 		return "", err
@@ -69,6 +73,19 @@ func (s *Service) deriveModelReleaseTx(ctx context.Context, tx pgx.Tx, tenantID 
 	report, err := model.CompileDetailed(pkg)
 	if err != nil {
 		return "", fmt.Errorf("derived model does not compile: %w", err)
+	}
+	diff := model.DiffPackages(basePackage, pkg)
+	migration := model.PlanMigration(basePackage, pkg, diff)
+	migrationRaw, err := json.Marshal(migration)
+	if err != nil {
+		return "", err
+	}
+	migrationRunID := fmt.Sprintf("migration:%s:%s:%d", activeVersion, version, time.Now().UTC().UnixNano())
+	if _, err := tx.Exec(ctx, `INSERT INTO eoi_core.model_migration_run
+		(tenant_id, run_id, from_version, to_version, mode, percent, status, plan, actor)
+		VALUES ($1,$2,$3,$4,'preview',100,'planned',$5::jsonb,$6)`,
+		tenantID, migrationRunID, activeVersion, version, migrationRaw, actor); err != nil {
+		return "", err
 	}
 	sigRaw := []byte("null")
 	if s.modelSigner != nil {

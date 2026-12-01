@@ -190,7 +190,7 @@ verifier; `VerifyTrustedTime` rejects clock drift and stale evidence.
 `Device.CanExecute` requires a verified attestation for hardware trust and
 refuses software trust unless policy explicitly allows it.
 
-**Streaming data.** `data.CDCChange` carries before/after rows, an LSN and a
+**Streaming data.** `data.CDCEvent` carries before/after rows, an LSN and a
 purpose. `data.Replicator` pumps a `StreamConnector` into an `EventSink`,
 advances a checkpoint only after a successful apply, enforces purpose
 limitation and denied entities, and stops on apply failure for at-least-once
@@ -212,6 +212,33 @@ in the projection, and a role never sees an action its permission set does not
 allow.
 
 **Verified by.** `TestModelSchemaGeneratesRolesAndProjectsFields`.
+
+## Production wiring (P12)
+
+The seven gaps are only closed if the running product uses the new semantics.
+The following wiring is now in the normal API/service path, not only in unit
+tests:
+
+| Concern | Production path |
+|---|---|
+| EOM release gate | `model.CompileDetailed` runs `ValidateEnterpriseModel`; blocking findings fail the release. |
+| Field migration | `GET /model-releases/{version}/migration/preview` returns `model.PlanMigration`; `POST .../migration/run` executes `MigrateInstance` over pinned instances with optional percent cohort. Every derived release stores a `model_migration_run`. |
+| Objective scheduler | `POST /operating/objectives/{objective}/step` and `StepActiveObjectives` call `operating.BuildRuntimeState` and dispatch the selected tasks. The optional `--operating-worker` loop uses the same method. |
+| Capability strategy | `GET /capabilities/portfolio` now returns `CapabilityPortfolioView`: the existing bindings plus `AssessPortfolio` dispositions and typed gaps. `POST /capabilities/portfolio/assess` persists the assessment. |
+| Accountability | `accountability_assignment` persists named humans per capability; the scheduler fills an empty task owner from the active assignment and dispatch carries `owner` into the provider payload. |
+| Organization policy | `checkOrganizationPolicyTx` rebuilds the organization tree and applies `EffectivePolicy`, so a child cannot widen a parent limit. |
+| Experience schema | `experience.GenerateModelSchema` is exposed at `GET /experience/model-schema`; when no stored role schema exists, `ListRoleSchemas` derives it from the active model. |
+| Multi-entity AI draft | `POST /intelligence/drafts/multi` calls `DraftModelMulti` and persists the compiled draft. |
+| Second industry | `internal/simulation` generates 120,000 records, 200,000 CDC events, 2,000 devices, 500 organization nodes, 80 legal entities and 60,000 group transactions, then exercises CDC replay, attestation, policy inheritance, consolidation, migration and model-derived experience schema. |
+
+The full simulation is deterministic and runs in the normal test suite:
+
+```bash
+go test ./internal/simulation -count=1 -v
+```
+
+Latest observed result:
+`records=120000 cdc=200000 devices=2000 org=500 legal=80 tx=60000 migrated=17143 eliminated=282087323700 schema_entities=7 schema_roles=7`.
 
 ## Verification
 

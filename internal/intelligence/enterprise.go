@@ -79,9 +79,23 @@ type Understanding struct {
 	Facts       []Fact           `json:"facts"`
 	Coverage    []DomainCoverage `json:"coverage"`
 	Gaps        []Gap            `json:"gaps"`
+	Conflicts   []Conflict       `json:"conflicts,omitempty"`
 	Confidence  int              `json:"confidence"`
 	DerivedFrom string           `json:"derived_from,omitempty"`
 	CreatedAt   time.Time        `json:"created_at"`
+}
+
+// Conflict records two sourced statements that cannot both be true. It is a
+// first-class output: silently averaging contradictory facts is how a model
+// becomes confident and wrong at the same time.
+type Conflict struct {
+	Domain      string   `json:"domain"`
+	LeftFactID  string   `json:"left_fact_id"`
+	RightFactID string   `json:"right_fact_id"`
+	Left        string   `json:"left"`
+	Right       string   `json:"right"`
+	SourceIDs   []string `json:"source_ids,omitempty"`
+	Reason      string   `json:"reason"`
 }
 
 type UnderstandRequest struct {
@@ -203,7 +217,88 @@ func Understand(req UnderstandRequest) (*Understanding, error) {
 		total += f.Confidence
 	}
 	u.Confidence = total / len(outFacts)
+	u.Conflicts = detectConflicts(u.Facts)
+	if len(u.Conflicts) > 0 {
+		u.Confidence -= minInt(30, len(u.Conflicts)*10)
+		if u.Confidence < 0 {
+			u.Confidence = 0
+		}
+	}
 	return u, nil
+}
+
+func detectConflicts(facts []Fact) []Conflict {
+	out := []Conflict{}
+	for i := 0; i < len(facts); i++ {
+		for j := i + 1; j < len(facts); j++ {
+			if facts[i].Domain != facts[j].Domain {
+				continue
+			}
+			left := normalizeClaim(facts[i].Statement)
+			right := normalizeClaim(facts[j].Statement)
+			if left == "" || right == "" {
+				continue
+			}
+			if hasNegation(facts[i].Statement) == hasNegation(facts[j].Statement) {
+				continue
+			}
+			if left == right || strings.Contains(left, right) || strings.Contains(right, left) {
+				sources := append([]string(nil), facts[i].SourceIDs...)
+				sources = append(sources, facts[j].SourceIDs...)
+				out = append(out, Conflict{
+					Domain: facts[i].Domain, LeftFactID: facts[i].ID, RightFactID: facts[j].ID,
+					Left: facts[i].Statement, Right: facts[j].Statement,
+					SourceIDs: uniqueSourceIDs(sources), Reason: "one statement negates the other; human adjudication required",
+				})
+			}
+		}
+	}
+	return out
+}
+
+func normalizeClaim(statement string) string {
+	lower := strings.ToLower(statement)
+	var b strings.Builder
+	for _, r := range lower {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || (r >= 0x4e00 && r <= 0x9fff) {
+			b.WriteRune(r)
+		}
+	}
+	value := b.String()
+	for _, marker := range []string{"没有", "没有", "不得", "禁止", "不是", "无需", "未", "不", "no", "not", "never", "without"} {
+		value = strings.ReplaceAll(value, marker, "")
+	}
+	return value
+}
+
+func hasNegation(statement string) bool {
+	lower := strings.ToLower(statement)
+	for _, marker := range []string{"没有", "不得", "禁止", "不是", "无需", "未", "不", " no ", " not ", "never", "without"} {
+		if strings.Contains(" "+lower+" ", marker) {
+			return true
+		}
+	}
+	return false
+}
+
+func uniqueSourceIDs(values []string) []string {
+	seen := map[string]bool{}
+	out := []string{}
+	for _, value := range values {
+		if value == "" || seen[value] {
+			continue
+		}
+		seen[value] = true
+		out = append(out, value)
+	}
+	return out
+}
+
+func minInt(a, b int) int {
+	if a < b {
+		return a
+	}
+	return b
 }
 
 func normalizeSources(in []Source) ([]Source, map[string]Source, error) {
@@ -372,7 +467,15 @@ func buildDraft(u *Understanding, opts DraftOptions, anchor draftAnchor, derivat
 			Sections: []kernel.WorkspaceSection{{ID: "list", Title: anchor.WorkspaceTitle, Type: "list", Fields: []string{"name", "owner", "outcome"}, Actions: []string{anchor.Open}}},
 		}},
 		Policies: []kernel.Policy{{ID: "policy." + anchor.CapOpen, Name: anchor.Entity + " activation", Effect: "allow", Roles: []string{"manager"}, Permissions: []string{anchor.CapOpen}, Risk: "R2", MinTrust: 0, Environments: []string{"business"}}},
-		EOM:      buildDraftEOM(u, id, version, anchor),
+		DataContracts: []kernel.DataContract{{
+			ID: strings.ToLower(anchor.Entity), Name: anchor.Entity, SystemOfRecord: "draft", Classification: "internal",
+			Fields: []kernel.DataField{
+				{Name: "name", Type: "string", Classification: "internal", Required: true},
+				{Name: "owner", Type: "string", Classification: "internal", Required: true},
+				{Name: "outcome", Type: "decimal", Classification: "internal"},
+			},
+		}},
+		EOM: buildDraftEOM(u, id, version, anchor, opts.AccountableOwner),
 	}
 	report, err := model.CompileDetailed(pkg)
 	draft := &ModelDraft{
@@ -392,7 +495,7 @@ func buildDraft(u *Understanding, opts DraftOptions, anchor draftAnchor, derivat
 	return draft, nil
 }
 
-func buildDraftEOM(u *Understanding, pkgID, version string, anchor draftAnchor) *kernel.EnterpriseModel {
+func buildDraftEOM(u *Understanding, pkgID, version string, anchor draftAnchor, owner string) *kernel.EnterpriseModel {
 	elements := map[string][]kernel.EOMElement{}
 	for _, domain := range eomDomains {
 		facts := factsFor(u.Facts, domain)
@@ -400,8 +503,8 @@ func buildDraftEOM(u *Understanding, pkgID, version string, anchor draftAnchor) 
 		if len(facts) == 0 {
 			items = append(items, kernel.EOMElement{
 				ID: "eom." + shortDomain(domain) + ".gap", Name: "Unspecified " + shortDomain(domain),
-				Description: "No sourced fact; requires human input",
-				Provenance:  &kernel.EOMProvenance{SourceType: "unspecified", Approval: kernel.EOMApproval{Status: "pending"}},
+				Description: "No sourced fact; requires human input", Owner: owner,
+				Provenance: &kernel.EOMProvenance{SourceType: "unspecified", Approval: kernel.EOMApproval{Status: "pending"}},
 			})
 		} else {
 			for i, f := range facts {
@@ -418,7 +521,7 @@ func buildDraftEOM(u *Understanding, pkgID, version string, anchor draftAnchor) 
 				}
 				items = append(items, kernel.EOMElement{
 					ID: fmt.Sprintf("eom.%s.%d", shortDomain(domain), i+1), Name: name,
-					Description: f.Statement, Provenance: provenance,
+					Description: f.Statement, Owner: owner, Provenance: provenance,
 				})
 			}
 		}

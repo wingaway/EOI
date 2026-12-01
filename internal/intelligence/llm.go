@@ -148,6 +148,12 @@ func UnderstandWithLLM(ctx context.Context, req UnderstandRequest, c JSONComplet
 	if c == nil {
 		return nil, fmt.Errorf("%w: completer is required", ErrLLM)
 	}
+	if _, err := GuardSources(req.Sources); err != nil {
+		return nil, err
+	}
+	if _, err := GuardDocuments(req.Documents); err != nil {
+		return nil, err
+	}
 	var docs []string
 	for _, d := range req.Documents {
 		docs = append(docs, d.ID+": "+d.Text)

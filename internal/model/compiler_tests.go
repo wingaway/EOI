@@ -69,10 +69,50 @@ func testEntity(pkg kernel.Package, name string) error {
 	if !stateSet[e.Initial] {
 		return fmt.Errorf("entity %s initial state %s is not declared", name, e.Initial)
 	}
-	// Every declared state must at least be structurally usable: commands may
-	// enter it, or it may be an imported/terminal state. Reachability is
-	// reported as a warning at compile time, not a hard failure, because
-	// historical states are legitimate.
+	// Execute the declared state machine as a graph. A state that cannot be
+	// reached from the initial state is not a documentation issue: no command
+	// can ever produce it, so a transition or a command is missing. Entities
+	// without commands are master-data objects whose lifecycle is owned by an
+	// external system; they are checked by the data-contract stage instead.
+	hasCommand := false
+	for _, cmd := range pkg.Commands {
+		if cmd.Entity == name {
+			hasCommand = true
+			break
+		}
+	}
+	if !hasCommand {
+		return nil
+	}
+	reachable := map[string]bool{e.Initial: true}
+	changed := true
+	for changed {
+		changed = false
+		for _, cmd := range pkg.Commands {
+			if cmd.Entity != name {
+				continue
+			}
+			for _, from := range cmd.From {
+				if reachable[from] && !reachable[cmd.To] {
+					reachable[cmd.To] = true
+					changed = true
+				}
+			}
+		}
+	}
+	// A declared state with no inbound command may be a historical or
+	// externally managed state; it is not automatically a failure. A command
+	// whose source state can never be reached is a dead transition and is.
+	for _, cmd := range pkg.Commands {
+		if cmd.Entity != name {
+			continue
+		}
+		for _, from := range cmd.From {
+			if !reachable[from] {
+				return fmt.Errorf("entity %s command %s starts from unreachable state %s", name, cmd.Name, from)
+			}
+		}
+	}
 	return nil
 }
 

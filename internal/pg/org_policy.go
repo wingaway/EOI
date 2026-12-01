@@ -3,7 +3,6 @@ package pg
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -89,23 +88,63 @@ func checkOrganizationPolicyTx(ctx context.Context, tx pgx.Tx, req eep.Request, 
 	if strings.TrimSpace(req.OrgNodeID) == "" {
 		return nil
 	}
-	var p organization.Policy
-	var allowed, denied, classes, environments []byte
-	err := tx.QueryRow(ctx, `SELECT node_id, allowed_capabilities, denied_permissions, max_concurrent_sessions,
-		max_daily_calls, max_amount_cents, allowed_data_classes, environments FROM eoi_core.organization_policy
-		WHERE tenant_id=$1 AND node_id=$2`, req.TenantID, req.OrgNodeID).
-		Scan(&p.NodeID, &allowed, &denied, &p.MaxConcurrentSessions, &p.MaxDailyCalls,
-			&p.MaxAmountCents, &classes, &environments)
+	// Resolve the effective policy from the node and its ancestors. Reading a
+	// single row is not enough: a child may narrow its parent, but it must never
+	// widen a group-level limit.
+	nodes := []organization.Node{}
+	rows, err := tx.Query(ctx, `SELECT node_id, name, parent_id, kind, model_package_id, capabilities, created_at
+		FROM eoi_core.organization_node WHERE tenant_id=$1`, req.TenantID)
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil
-		}
 		return err
 	}
-	_ = json.Unmarshal(allowed, &p.AllowedCapabilities)
-	_ = json.Unmarshal(denied, &p.DeniedPermissions)
-	_ = json.Unmarshal(classes, &p.AllowedDataClasses)
-	_ = json.Unmarshal(environments, &p.Environments)
+	for rows.Next() {
+		var node organization.Node
+		var capabilities []byte
+		node.TenantID = req.TenantID
+		if err := rows.Scan(&node.ID, &node.Name, &node.ParentID, &node.Kind, &node.ModelPackageID, &capabilities, &node.CreatedAt); err != nil {
+			rows.Close()
+			return err
+		}
+		_ = json.Unmarshal(capabilities, &node.Capabilities)
+		nodes = append(nodes, node)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	tree := organization.NewTreeFromNodes(nodes)
+	prows, err := tx.Query(ctx, `SELECT node_id, allowed_capabilities, denied_permissions,
+		max_concurrent_sessions, max_daily_calls, max_amount_cents, allowed_data_classes, environments
+		FROM eoi_core.organization_policy WHERE tenant_id=$1`, req.TenantID)
+	if err != nil {
+		return err
+	}
+	for prows.Next() {
+		var p organization.Policy
+		var allowed, denied, classes, environments []byte
+		p.TenantID = req.TenantID
+		if err := prows.Scan(&p.NodeID, &allowed, &denied, &p.MaxConcurrentSessions,
+			&p.MaxDailyCalls, &p.MaxAmountCents, &classes, &environments); err != nil {
+			prows.Close()
+			return err
+		}
+		_ = json.Unmarshal(allowed, &p.AllowedCapabilities)
+		_ = json.Unmarshal(denied, &p.DeniedPermissions)
+		_ = json.Unmarshal(classes, &p.AllowedDataClasses)
+		_ = json.Unmarshal(environments, &p.Environments)
+		if err := tree.SetPolicy(p); err != nil {
+			prows.Close()
+			return err
+		}
+	}
+	prows.Close()
+	if err := prows.Err(); err != nil {
+		return err
+	}
+	p := tree.EffectivePolicy(req.TenantID, req.OrgNodeID, organization.Policy{})
+	if p.NodeID == "" {
+		return nil
+	}
 	if len(p.AllowedCapabilities) > 0 && !contains(p.AllowedCapabilities, req.Capability) {
 		return fmt.Errorf("%w: capability %s is not allowed at node %s", eep.ErrPolicy, req.Capability, p.NodeID)
 	}

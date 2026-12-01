@@ -10,11 +10,13 @@ import (
 type Strategy string
 
 const (
-	StrategyBuild   Strategy = "build"
-	StrategyBuy     Strategy = "buy"
-	StrategyPartner Strategy = "partner"
-	StrategyRetain  Strategy = "retain"
-	StrategyRetire  Strategy = "retire"
+	StrategyBuild    Strategy = "build"
+	StrategyAugment  Strategy = "augment"
+	StrategyAutomate Strategy = "automate"
+	StrategyBuy      Strategy = "buy"
+	StrategyPartner  Strategy = "partner"
+	StrategyRetain   Strategy = "retain"
+	StrategyRetire   Strategy = "retire"
 )
 
 // GapType distinguishes why a capability is short. A numeric gap alone cannot
@@ -32,6 +34,15 @@ const (
 	GapConcentration    GapType = "provider_concentration"
 	GapObservability    GapType = "no_slo_evidence"
 	GapStrategicUnclear GapType = "strategic_unclear"
+
+	// The six documentary gap families (05 §10) are represented explicitly as
+	// well as through the more specific operational causes above. This keeps a
+	// board-level report readable without hiding the actionable cause.
+	GapCoverage     GapType = "coverage"
+	GapQuality      GapType = "quality"
+	GapAvailability GapType = "availability"
+	GapResilience   GapType = "resilience"
+	GapGovernance   GapType = "governance"
 )
 
 // CompositionMode is how a set of capabilities must be combined to deliver an
@@ -174,15 +185,18 @@ func assessGaps(d Definition, providers []Manifest, need int, record PortfolioRe
 		}
 	}
 	if len(enabled) == 0 {
-		gaps = append(gaps, GapNoProvider)
+		gaps = append(gaps, GapNoProvider, GapCoverage)
 	} else if len(enabled) == 1 {
-		gaps = append(gaps, GapSingleSource)
+		gaps = append(gaps, GapSingleSource, GapResilience)
 	}
 	if len(enabled) < need {
 		gaps = append(gaps, GapCapacity)
 	}
 	if record.Maturity < record.TargetMaturity {
-		gaps = append(gaps, GapMaturity)
+		gaps = append(gaps, GapMaturity, GapQuality)
+	}
+	if !providersCoverEnvironments(d, enabled) {
+		gaps = append(gaps, GapAvailability)
 	}
 	for _, p := range enabled {
 		if d.Contract != nil && p.Quality == 0 {
@@ -191,7 +205,7 @@ func assessGaps(d Definition, providers []Manifest, need int, record PortfolioRe
 		}
 	}
 	if d.Contract == nil {
-		gaps = append(gaps, GapContract)
+		gaps = append(gaps, GapContract, GapGovernance)
 	}
 	for _, p := range enabled {
 		if riskRank(p.Risk) >= riskRank("high") {
@@ -222,10 +236,22 @@ func dispositionOf(record PortfolioRecord, providers []Manifest) (Strategy, stri
 		return StrategyBuy, "commodity capability with no provider; buy a contract rather than build"
 	}
 	if enabled == 1 {
+		if hasKind(providers, KindAgent) || hasKind(providers, KindSoftware) {
+			if record.Coverage < 100 {
+				return StrategyAutomate, "one digital provider is below demand; automate the repeatable work and keep a human owner for exceptions"
+			}
+			return StrategyAugment, "one digital provider is sufficient for volume; augment it with human judgment for edge cases"
+		}
 		if record.TargetMaturity >= 3 {
 			return StrategyPartner, "single source for a strategic capability; add a partner or second source"
 		}
 		return StrategyBuy, "single commodity source; keep a market contract with exit terms"
+	}
+	if record.Maturity < record.TargetMaturity && hasKind(providers, KindHuman) {
+		return StrategyAugment, "human providers carry the capability; augment with tooling or an agent before replacing accountability"
+	}
+	if record.Coverage < 100 && hasKind(providers, KindAgent) {
+		return StrategyAutomate, "agent capacity is below demand; automate the repeatable portion and reserve human review for risk"
 	}
 	if record.Coverage > 200 && record.Maturity <= 1 {
 		return StrategyRetire, "supply exceeds demand and maturity is low; retire or consolidate"
@@ -237,6 +263,44 @@ func dispositionOf(record PortfolioRecord, providers []Manifest) (Strategy, stri
 		return StrategyBuy, "coverage or maturity below target; buy incremental capacity"
 	}
 	return StrategyRetain, "coverage and maturity meet target; retain and monitor SLO"
+}
+
+func hasKind(providers []Manifest, kind string) bool {
+	for _, p := range providers {
+		if p.Enabled && p.Kind == kind {
+			return true
+		}
+	}
+	return false
+}
+
+func providersCoverEnvironments(d Definition, providers []Manifest) bool {
+	if len(d.Environments) == 0 {
+		return true
+	}
+	for _, p := range providers {
+		if len(p.Environments) == 0 {
+			continue
+		}
+		covered := true
+		for _, want := range d.Environments {
+			found := false
+			for _, got := range p.Environments {
+				if got == want {
+					found = true
+					break
+				}
+			}
+			if !found {
+				covered = false
+				break
+			}
+		}
+		if covered {
+			return true
+		}
+	}
+	return false
 }
 
 func dimensionsOf(record PortfolioRecord, providers []Manifest) DimensionScores {

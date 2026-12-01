@@ -34,9 +34,15 @@ type ChangeSet struct {
 // one model version to the next. It is intentionally conservative: a field
 // type change or removal requires review even if the compiler accepts it.
 type MigrationStep struct {
-	Kind   string `json:"kind"`
-	Name   string `json:"name,omitempty"`
-	Detail string `json:"detail,omitempty"`
+	Kind     string `json:"kind"`
+	Name     string `json:"name,omitempty"`
+	Entity   string `json:"entity,omitempty"`
+	Field    string `json:"field,omitempty"`
+	FromType string `json:"from_type,omitempty"`
+	ToType   string `json:"to_type,omitempty"`
+	Default  any    `json:"default,omitempty"`
+	Required bool   `json:"required,omitempty"`
+	Detail   string `json:"detail,omitempty"`
 }
 
 // MigrationPlan is produced before a ChangeSet is applied to production. It
@@ -137,20 +143,31 @@ func ApplyChangeSet(base kernel.Package, changes ChangeSet) (ChangeSetResult, er
 // data; the PostgreSQL runtime executes the re-pin step only after approval.
 func PlanMigration(base, next kernel.Package, diff Diff) MigrationPlan {
 	plan := MigrationPlan{
-		From: base.Version, To: next.Version, Steps: []MigrationStep{},
+		From: base.Version, To: next.Version, Steps: MigrationSteps(base, next),
 		Impact: ImpactOf(base, next, diff),
 	}
-	for _, change := range diff.Changes {
-		step := MigrationStep{Kind: change.Kind, Name: change.Name, Detail: change.Change}
-		plan.Steps = append(plan.Steps, step)
-		if change.Change == "removed" || change.Change == "type_changed" ||
-			change.Change == "required_changed" || change.Kind == "entity" && change.Change == "changed" {
+	for _, step := range plan.Steps {
+		switch step.Kind {
+		case "entity_removed", "field_removed", "field_type_changed", "required_changed", "initial_state_changed":
 			plan.ReplayRequired = true
-			plan.Breaking = append(plan.Breaking, change.Kind+":"+change.Name)
+			plan.Breaking = append(plan.Breaking, step.Kind+":"+step.Entity+":"+step.Field)
+		case "command_changed", "state_removed":
+			plan.ReviewRequired = true
 		}
 	}
-	if len(diff.Changes) > 0 {
+	if len(plan.Steps) > 0 {
 		plan.ReviewRequired = true
+	}
+	// Goals, metrics, workspaces and policies do not change instance data, but
+	// a model change still needs an operator-visible step. Fall back to the
+	// package diff when no entity-level step was produced.
+	if len(plan.Steps) == 0 {
+		for _, change := range diff.Changes {
+			plan.Steps = append(plan.Steps, MigrationStep{
+				Kind: change.Kind + "_changed", Name: change.Name, Detail: change.Change,
+			})
+		}
+		plan.ReviewRequired = len(plan.Steps) > 0
 	}
 	plan.Breaking = uniqueValues(plan.Breaking)
 	return plan

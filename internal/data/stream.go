@@ -166,3 +166,30 @@ func connectorName(c StreamConnector) string {
 	}
 	return strings.TrimSpace(fmt.Sprintf("%T", c))
 }
+
+// SliceConnector is the deterministic connector used by simulations and
+// integration tests. It proves that the same Replicator used for a future
+// Debezium/Pulsar adapter can be exercised without a broker.
+type SliceConnector struct {
+	ID     string
+	Events []CDCEvent
+}
+
+func (s *SliceConnector) Name() string { return s.ID }
+
+func (s *SliceConnector) Stream(_ context.Context, fromLSN int64, limit int) ([]CDCEvent, error) {
+	if limit <= 0 {
+		limit = 100
+	}
+	out := make([]CDCEvent, 0, limit)
+	for _, event := range s.Events {
+		if event.LSN <= fromLSN {
+			continue
+		}
+		out = append(out, event)
+		if len(out) >= limit {
+			break
+		}
+	}
+	return out, nil
+}

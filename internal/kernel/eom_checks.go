@@ -98,10 +98,6 @@ func (e EnterpriseModel) ValidateEnterpriseModel(pkg Package) EOMValidation {
 	for _, entity := range pkg.Entities {
 		entities[entity.Name] = true
 	}
-	dataContracts := map[string]bool{}
-	for _, dc := range pkg.DataContracts {
-		dataContracts[dc.ID] = true
-	}
 	policies := map[string]bool{}
 	for _, p := range pkg.Policies {
 		policies[p.ID] = true
@@ -160,13 +156,24 @@ func (e EnterpriseModel) ValidateEnterpriseModel(pkg Package) EOMValidation {
 		if link.Kind != "Provides" {
 			continue
 		}
+		fromKind, fromName := splitRef(link.From)
 		toKind, toName := splitRef(link.To)
-		if toKind != "capability" {
+		// Both directions are accepted because domain packs and generated
+		// drafts use different writing conventions. Capability -> organization
+		// is still a Provides link; direction must not decide accountability.
+		orgID, capabilityID := "", ""
+		if toKind == "capability" && isOrgKind(fromKind) {
+			orgID, capabilityID = fromName, toName
+		}
+		if fromKind == "capability" && isOrgKind(toKind) {
+			orgID, capabilityID = toName, fromName
+		}
+		if orgID == "" || capabilityID == "" {
 			continue
 		}
 		for _, org := range byDomain["operating_structure"] {
-			if org.ID == link.From && (org.Owner != "" || org.Name != "") {
-				owners[toName] = firstNonEmpty(org.Owner, org.Name)
+			if org.ID == orgID && (org.Owner != "" || org.Name != "") {
+				owners[capabilityID] = firstNonEmpty(org.Owner, org.Name)
 			}
 		}
 	}
@@ -179,11 +186,11 @@ func (e EnterpriseModel) ValidateEnterpriseModel(pkg Package) EOMValidation {
 			}
 		}
 		if !owned {
-			report.add("accountability_coverage", "value_creation_model", item.ID, "warning",
+			report.add("accountability_coverage", "value_creation_model", item.ID, "blocking",
 				"activity has no accountable owner or operating-structure Provides link")
 		}
 	}
-	report.check("accountability_coverage", !report.has("accountability_coverage", "warning"), false,
+	report.check("accountability_coverage", len(valueActivities) > 0 && !report.has("accountability_coverage", "blocking"), true,
 		"all executable activities have accountable owners")
 
 	// 5. Behavioral completeness: every command referenced by an activity must
@@ -219,13 +226,13 @@ func (e EnterpriseModel) ValidateEnterpriseModel(pkg Package) EOMValidation {
 		}
 		hasContract := false
 		for _, dc := range pkg.DataContracts {
-			if strings.HasPrefix(dc.ID, entity+".") || strings.EqualFold(dc.Name, entity) {
+			if strings.HasPrefix(dc.ID, entity+".") || strings.EqualFold(dc.Name, entity) || normalizedName(dc.ID) == normalizedName(entity) || strings.Contains(normalizedName(dc.ID), normalizedName(entity)) {
 				hasContract = true
 				break
 			}
 		}
-		if !hasContract && len(dataContracts) > 0 {
-			report.add("data_completeness", "market_customer_model", entity, "warning",
+		if !hasContract {
+			report.add("data_completeness", "market_customer_model", entity, "blocking",
 				"entity has no data contract")
 		}
 	}
@@ -243,11 +250,11 @@ func (e EnterpriseModel) ValidateEnterpriseModel(pkg Package) EOMValidation {
 			}
 		}
 		if !found {
-			report.add("execution_feasibility", "capability_architecture", capability, "warning",
+			report.add("execution_feasibility", "capability_architecture", capability, "blocking",
 				"capability does not declare an execution environment")
 		}
 	}
-	report.check("execution_feasibility", !report.has("execution_feasibility", "warning"), false,
+	report.check("execution_feasibility", !report.has("execution_feasibility", "blocking"), true,
 		"capabilities declare execution environments")
 
 	// 8. Governance consistency: every governance policy reference must resolve.
@@ -319,6 +326,16 @@ func (r *EOMValidation) add(check, domain, element, severity, message string) {
 	})
 }
 
+func normalizedName(value string) string {
+	var b strings.Builder
+	for _, r := range strings.ToLower(value) {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
 func (r *EOMValidation) has(check, severity string) bool {
 	for _, f := range r.Findings {
 		if f.Check == check && f.Severity == severity {
@@ -375,6 +392,14 @@ func splitRef(ref string) (string, string) {
 		return "", ""
 	}
 	return strings.TrimSpace(parts[0]), strings.TrimSpace(parts[1])
+}
+
+func isOrgKind(kind string) bool {
+	switch strings.ToLower(strings.TrimSpace(kind)) {
+	case "org", "organization", "operating_structure", "operating-unit":
+		return true
+	}
+	return false
 }
 
 func firstNonEmpty(values ...string) string {
