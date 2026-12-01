@@ -28,17 +28,18 @@ type CompileStage struct {
 }
 
 type Compilation struct {
-	ID              string           `json:"id"`
-	Version         string           `json:"version"`
-	Digest          string           `json:"digest"`
-	Stages          []CompileStage   `json:"stages"`
-	Dependencies    []string         `json:"dependencies"`
-	DependencyGraph []DependencyNode `json:"dependency_graph,omitempty"`
-	Warnings        []string         `json:"warnings"`
-	Tests           []ModelTest      `json:"tests,omitempty"`
-	TestResults     []TestResult     `json:"test_results,omitempty"`
-	Artifact        Artifact         `json:"artifact"`
-	EOMDomains      []string         `json:"eom_domains,omitempty"`
+	ID              string                `json:"id"`
+	Version         string                `json:"version"`
+	Digest          string                `json:"digest"`
+	Stages          []CompileStage        `json:"stages"`
+	Dependencies    []string              `json:"dependencies"`
+	DependencyGraph []DependencyNode      `json:"dependency_graph,omitempty"`
+	Warnings        []string              `json:"warnings"`
+	Tests           []ModelTest           `json:"tests,omitempty"`
+	TestResults     []TestResult          `json:"test_results,omitempty"`
+	Artifact        Artifact              `json:"artifact"`
+	EOMDomains      []string              `json:"eom_domains,omitempty"`
+	EOMValidation   *kernel.EOMValidation `json:"eom_validation,omitempty"`
 }
 
 type TestResult struct {

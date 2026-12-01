@@ -388,7 +388,16 @@ func runServe(args []string) error {
 		if err != nil {
 			return fmt.Errorf("llm gateway: %w", err)
 		}
-		p5Runtime.SetCompleter(completer)
+		gateway, err := intelligence.NewPrivacyGateway(completer, intelligence.PrivacyPolicy{
+			TenantID: "platform", Purpose: "enterprise_model_draft",
+			MaxInputBytes: 64 << 10, MaxCalls: 200, MaxTotalTokens: 400000,
+			RedactEmails: true, RedactPhones: true, RedactIDs: true, RedactSecrets: true,
+		})
+		if err != nil {
+			return fmt.Errorf("llm privacy gateway: %w", err)
+		}
+		gateway.Audit = intelligence.NewJSONAuditSink(os.Stderr)
+		p5Runtime.SetCompleter(gateway)
 	}
 	apiServer, err := api.New(api.Config{Backend: svc, Control: svc, Full: svc, Authenticator: authenticator, TenantStatus: statusBackend, Metrics: metrics, Payments: payments, RatePerSecond: *rateLimit, RateBurst: *rateBurst, RateLimiter: limiter, ToolRoot: ".", OnCall: oncallRelay, P5: p5Runtime, RequireDeviceSignature: strings.TrimSpace(os.Getenv("EOI_REQUIRE_DEVICE_SIGNATURE")) == "1"})
 	if err != nil {

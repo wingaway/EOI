@@ -156,6 +156,13 @@ func compileDetailed(pkg kernel.Package, base *kernel.Package, signer Signer) (*
 			"business_model", "value_creation_model", "capability_architecture",
 			"operating_structure", "governance_model", "performance_evolution_model",
 		}
+		validation := pkg.EOM.ValidateEnterpriseModel(pkg)
+		report.EOMValidation = &validation
+		for _, finding := range validation.Findings {
+			if finding.Severity == "warning" {
+				report.Warnings = append(report.Warnings, "EOM "+finding.Check+": "+finding.Message)
+			}
+		}
 	}
 	markStage(report, "packaging", "passed", "canonical immutable package with sha256 and optional signature")
 
@@ -265,8 +272,14 @@ func resolveAttributeType(t string, entities, contracts map[string]bool) error {
 
 func checkSemantics(pkg kernel.Package) error {
 	if pkg.EOM != nil {
-		if err := pkg.EOM.Validate(pkg); err != nil {
-			return err
+		validation := pkg.EOM.ValidateEnterpriseModel(pkg)
+		if validation.Blocking > 0 {
+			for _, finding := range validation.Findings {
+				if finding.Severity == "blocking" {
+					return fmt.Errorf("EOM %s: %s", finding.Check, finding.Message)
+				}
+			}
+			return fmt.Errorf("EOM validation has %d blocking findings", validation.Blocking)
 		}
 	}
 	caps := map[string]bool{}

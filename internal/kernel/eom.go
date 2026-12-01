@@ -5,6 +5,25 @@ import (
 	"strings"
 )
 
+// EOMApproval records the human decision that allowed an EOM element to enter
+// a production model. Empty status is treated as legacy/unreviewed and is
+// reported as a warning, not silently promoted to approved.
+type EOMApproval struct {
+	Status     string `json:"status,omitempty"`
+	ApprovedBy string `json:"approved_by,omitempty"`
+	ApprovedAt string `json:"approved_at,omitempty"`
+}
+
+// EOMProvenance keeps the source and confidence of an EOM element. AI-derived
+// elements must be identifiable as inferred and must carry an approval before
+// a release can claim they are part of the enterprise's official model.
+type EOMProvenance struct {
+	SourceType string      `json:"source_type,omitempty"`
+	Sources    []string    `json:"sources,omitempty"`
+	Confidence int         `json:"confidence,omitempty"`
+	Approval   EOMApproval `json:"approval,omitempty"`
+}
+
 // EOMElement is a reference-style element inside one of the nine EOM domains.
 // It deliberately does not redefine entities, commands or capabilities; it
 // only declares the enterprise's selected operating model and links it to the
@@ -15,6 +34,11 @@ type EOMElement struct {
 	Description string   `json:"description,omitempty"`
 	Owner       string   `json:"owner,omitempty"`
 	Refs        []string `json:"refs,omitempty"`
+	// Attributes carries explicitly declared execution hints such as priority,
+	// condition and orchestration mode. They are part of the model, not a
+	// side-channel configuration table.
+	Attributes map[string]string `json:"attributes,omitempty"`
+	Provenance *EOMProvenance    `json:"provenance,omitempty"`
 }
 
 // EOMLink is one edge of the Value Creation Graph. The eight kinds in the EOI
@@ -64,6 +88,52 @@ var eomLinkKinds = map[string]bool{
 	"DependsOn":  true,
 	"Produces":   true,
 	"Measures":   true,
+}
+
+// ApproveElement records a human approval for one inferred EOM element. It
+// never silently marks an entire model approved; callers must name the element.
+func (e *EnterpriseModel) ApproveElement(id, actor, at string) error {
+	if strings.TrimSpace(actor) == "" {
+		return fmt.Errorf("EOM approver is required")
+	}
+	for _, domain := range eomDomainNames {
+		items := e.Domain(domain)
+		for i := range items {
+			if items[i].ID != id {
+				continue
+			}
+			if items[i].Provenance == nil {
+				items[i].Provenance = &EOMProvenance{}
+			}
+			items[i].Provenance.Approval = EOMApproval{Status: "approved", ApprovedBy: actor, ApprovedAt: at}
+			e.setDomain(domain, items)
+			return nil
+		}
+	}
+	return fmt.Errorf("EOM element %s not found", id)
+}
+
+func (e *EnterpriseModel) setDomain(name string, items []EOMElement) {
+	switch name {
+	case "strategy_model":
+		e.StrategyModel = items
+	case "market_customer_model":
+		e.MarketCustomerModel = items
+	case "value_proposition_model":
+		e.ValuePropositionModel = items
+	case "business_model":
+		e.BusinessModel = items
+	case "value_creation_model":
+		e.ValueCreationModel = items
+	case "capability_architecture":
+		e.CapabilityArchitecture = items
+	case "operating_structure":
+		e.OperatingStructure = items
+	case "governance_model":
+		e.GovernanceModel = items
+	case "performance_evolution_model":
+		e.PerformanceEvolution = items
+	}
 }
 
 // Domain returns the elements of a named EOM domain.

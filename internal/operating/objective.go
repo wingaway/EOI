@@ -20,9 +20,13 @@ type Objective struct {
 	Target      float64          `json:"target"`
 	Direction   string           `json:"direction,omitempty"`
 	Guardrails  []Guardrail      `json:"guardrails,omitempty"`
+	PolicyRefs  []string         `json:"policy_refs,omitempty"`
 	Needs       []CapabilityNeed `json:"needs"`
 	MaxParallel int              `json:"max_parallel,omitempty"`
 	Status      string           `json:"status,omitempty"`
+	// OrchestrationMode carries the model's declared execution shape into the
+	// runtime: serial, parallel or conditional. An empty value means parallel.
+	OrchestrationMode string `json:"orchestration_mode,omitempty"`
 	// EOMID/ModelVersion/Derivation record which enterprise model produced the
 	// plan. An empty Derivation means the plan came from ad-hoc capability
 	// needs rather than the EOM, and that difference is auditable.
@@ -124,6 +128,15 @@ func (p *Planner) PlanFromObjectiveWithBlueprint(obj Objective, blueprint *Model
 		}
 		obj.Needs = derived
 	}
+	if blueprint != nil {
+		obj.Guardrails = mergeGuardrails(obj.Guardrails, blueprint.Guardrails)
+		if len(blueprint.PolicyRefs) > 0 {
+			obj.PolicyRefs = uniqueStrings(blueprint.PolicyRefs)
+		}
+		if obj.OrchestrationMode == "" {
+			obj.OrchestrationMode = blueprintMode(blueprint, obj.ID)
+		}
+	}
 	if len(obj.Needs) == 0 {
 		return nil, fmt.Errorf("%w: at least one capability need is required", ErrObjectiveInvalid)
 	}
@@ -185,9 +198,63 @@ func (p *Planner) PlanFromObjectiveWithBlueprint(obj Objective, blueprint *Model
 			Metric: obj.Metric, Target: obj.Target, Status: "active",
 		},
 		Activity: activities[0], Activities: activities, Objective: &obj,
+		OrchestrationMode: obj.OrchestrationMode,
 	}
 	plan.Outcome = combineOutcome(&obj, activities)
 	return plan, nil
+}
+
+func blueprintMode(blueprint *ModelBlueprint, goalID string) string {
+	if blueprint == nil {
+		return "parallel"
+	}
+	for _, orchestration := range blueprint.Orchestrations {
+		if goalID != "" && orchestration.Goal != "" && orchestration.Goal != goalID {
+			continue
+		}
+		mode := strings.ToLower(strings.TrimSpace(orchestration.Mode))
+		switch mode {
+		case "serial", "sequential":
+			return "serial"
+		case "conditional":
+			return "conditional"
+		case "parallel", "":
+			return "parallel"
+		}
+	}
+	return "parallel"
+}
+
+func mergeGuardrails(current []Guardrail, fromModel []ModelGuardrail) []Guardrail {
+	out := append([]Guardrail(nil), current...)
+	seen := map[string]bool{}
+	for _, g := range current {
+		seen[g.Name+"\x00"+g.Metric] = true
+	}
+	for _, g := range fromModel {
+		key := g.Name + "\x00" + g.Metric
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		out = append(out, Guardrail{Name: g.Name, Metric: g.Metric, Min: g.Min, Max: g.Max, Unit: g.Unit})
+	}
+	return out
+}
+
+func uniqueStrings(values []string) []string {
+	seen := map[string]bool{}
+	out := []string{}
+	for _, value := range values {
+		value = strings.TrimSpace(value)
+		if value == "" || seen[value] {
+			continue
+		}
+		seen[value] = true
+		out = append(out, value)
+	}
+	sort.Strings(out)
+	return out
 }
 
 func buildPlanActivities(obj Objective, blueprint *ModelBlueprint, offers map[string]CapabilityOffer) ([]Activity, error) {
@@ -268,9 +335,12 @@ func buildModelActivities(obj Objective, blueprint *ModelBlueprint, offers map[s
 	for index, activity := range selected {
 		built := Activity{
 			ID: "activity:" + obj.ID + ":" + activity.ID, TenantID: obj.TenantID, GoalID: obj.ID,
-			Status: "pending", CreatedAt: time.Now().UTC(),
+			Status: "pending", CreatedAt: time.Now().UTC(), Condition: activity.Condition, Priority: activity.Priority,
 		}
 		priority := len(selected) - index
+		if activity.Priority > 0 {
+			priority = activity.Priority
+		}
 		if len(activity.Tasks) == 0 {
 			if activity.Capability == "" {
 				continue
@@ -287,6 +357,7 @@ func buildModelActivities(obj Objective, blueprint *ModelBlueprint, offers map[s
 				ID: taskIDs[activity.ID][modelTask.ID], ActivityID: built.ID,
 				Name: modelTask.Name, Owner: taskOwner(obj, CapabilityNeed{Capability: modelTask.Capability}, offer),
 				Capability: modelTask.Capability, Priority: priority, MaxAttempts: 3,
+				Condition: firstNonEmpty(modelTask.Condition, activity.Condition),
 			}
 			if task.Name == "" {
 				task.Name = "Execute " + modelTask.Capability
@@ -316,6 +387,15 @@ func buildModelActivities(obj Objective, blueprint *ModelBlueprint, offers map[s
 		out = append(out, built)
 	}
 	return out, nil
+}
+
+func firstNonEmpty(values ...string) string {
+	for _, value := range values {
+		if value != "" {
+			return value
+		}
+	}
+	return ""
 }
 
 func taskOwner(obj Objective, need CapabilityNeed, offer CapabilityOffer) string {

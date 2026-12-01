@@ -21,7 +21,7 @@ import (
 //
 // The derived package is a draft: publishing and activation stay separate,
 // auditable steps, and the previous version is recorded for rollback.
-func (s *Service) deriveModelReleaseTx(ctx context.Context, tx pgx.Tx, tenantID string, proposalID, metric string, newTarget float64, actor string) (string, error) {
+func (s *Service) deriveModelReleaseTx(ctx context.Context, tx pgx.Tx, tenantID string, proposalID, metric string, newTarget float64, changeSet *model.ChangeSet, actor string) (string, error) {
 	var raw []byte
 	var activeVersion string
 	if err := tx.QueryRow(ctx, `SELECT version, package_json FROM eoi_core.model_package
@@ -46,16 +46,25 @@ func (s *Service) deriveModelReleaseTx(ctx context.Context, tx pgx.Tx, tenantID 
 	}
 	pkg.Version = version
 	pkg.Description = strings.TrimSpace(pkg.Description + " | derived from proposal " + proposalID)
-	updated := false
-	for i := range pkg.Goals {
-		if metric == "" || pkg.Goals[i].Metric == metric {
-			pkg.Goals[i].Target = newTarget
-			updated = true
-			break
+	if changeSet != nil {
+		applied, err := model.ApplyToPackage(pkg, *changeSet)
+		if err != nil {
+			return "", fmt.Errorf("apply model change set: %w", err)
 		}
-	}
-	if !updated && len(pkg.Goals) > 0 {
-		pkg.Goals[0].Target = newTarget
+		pkg = applied
+		pkg.Version = version
+	} else {
+		updated := false
+		for i := range pkg.Goals {
+			if metric == "" || pkg.Goals[i].Metric == metric {
+				pkg.Goals[i].Target = newTarget
+				updated = true
+				break
+			}
+		}
+		if !updated && len(pkg.Goals) > 0 {
+			pkg.Goals[0].Target = newTarget
+		}
 	}
 	report, err := model.CompileDetailed(pkg)
 	if err != nil {

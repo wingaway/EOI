@@ -29,6 +29,7 @@ type FullBackend interface {
 	ModelReleases(ctx context.Context, tenantID string) ([]pg.ModelRelease, error)
 	ModelRelease(ctx context.Context, tenantID, version string) (*pg.ModelRelease, error)
 	CreateModelRelease(ctx context.Context, tenantID string, pkg kernel.Package, notes, actor string) (*pg.ModelRelease, error)
+	ApproveEOMElement(ctx context.Context, tenantID, version, elementID, actor string) (*kernel.Package, error)
 	PublishModelRelease(ctx context.Context, tenantID, version, actor string) (*pg.ModelRelease, error)
 	GrayModelRelease(ctx context.Context, tenantID, version string, percent int, actor string) (*pg.ModelRelease, error)
 	ActivateModelRelease(ctx context.Context, tenantID, version, actor string) (*pg.ModelRelease, error)
@@ -201,6 +202,20 @@ func (s *Server) createModelRelease(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusCreated, out)
+}
+
+func (s *Server) approveEOMElement(w http.ResponseWriter, r *http.Request) {
+	tenant := r.PathValue("tenant")
+	p, ok := s.fullAuth(w, r, tenant, "model.manage")
+	if !ok {
+		return
+	}
+	pkg, err := s.full.ApproveEOMElement(r.Context(), tenant, r.PathValue("version"), r.PathValue("element"), p.ID)
+	if err != nil {
+		writeAppError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"package": pkg})
 }
 
 func (s *Server) publishModelRelease(w http.ResponseWriter, r *http.Request) {

@@ -766,6 +766,16 @@ paths:
       responses:
         "200": {description: Published release}
         "409": {description: Invalid release state}
+  /v1/tenants/{tenant}/model-releases/{version}/eom/elements/{element}/approve:
+    post:
+      operationId: approveEOMElement
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+        - {name: version, in: path, required: true, schema: {type: string}}
+        - {name: element, in: path, required: true, schema: {type: string}}
+      responses:
+        "200": {description: Package with the approved EOM element}
+        "409": {description: Release is not a draft or element is unknown}
   /v1/tenants/{tenant}/model-releases/{version}/gray:
     post:
       operationId: grayModelRelease

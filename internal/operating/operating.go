@@ -37,6 +37,7 @@ type Task struct {
 	Owner       string         `json:"owner"`
 	Capability  string         `json:"capability"`
 	DependsOn   []string       `json:"depends_on"`
+	Condition   string         `json:"condition,omitempty"`
 	Status      string         `json:"status"`
 	Priority    int            `json:"priority,omitempty"`
 	Risk        string         `json:"risk,omitempty"`
@@ -50,6 +51,8 @@ type Activity struct {
 	TenantID  string    `json:"tenant_id,omitempty"`
 	GoalID    string    `json:"goal_id"`
 	Status    string    `json:"status,omitempty"`
+	Condition string    `json:"condition,omitempty"`
+	Priority  int       `json:"priority,omitempty"`
 	Tasks     []Task    `json:"tasks"`
 	CreatedAt time.Time `json:"created_at,omitempty"`
 }
@@ -71,12 +74,13 @@ type Outcome struct {
 }
 
 type Plan struct {
-	Goal       Goal        `json:"goal"`
-	Objective  *Objective  `json:"objective,omitempty"`
-	Activity   Activity    `json:"activity"`
-	Activities []Activity  `json:"activities,omitempty"`
-	Outcome    Outcome     `json:"outcome"`
-	Executions []Execution `json:"executions,omitempty"`
+	Goal              Goal        `json:"goal"`
+	OrchestrationMode string      `json:"orchestration_mode,omitempty"`
+	Objective         *Objective  `json:"objective,omitempty"`
+	Activity          Activity    `json:"activity"`
+	Activities        []Activity  `json:"activities,omitempty"`
+	Outcome           Outcome     `json:"outcome"`
+	Executions        []Execution `json:"executions,omitempty"`
 }
 
 // Fact is an observed business fact. Outcomes are computed from facts, not

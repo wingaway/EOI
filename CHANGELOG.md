@@ -7,7 +7,13 @@ All notable changes to EOI Core are documented here. The format follows Keep a C
 ### Added
 
 - Open-source release under Apache License 2.0.
-- English documentation series `00`–`14` and a Chinese archive under `docs/zh`.
+- English documentation series `00`–`15` and a Chinese archive under `docs/zh`.
+- Semantic closure for seven EOI gaps: executable EOM with approval gating,
+  typed change sets and migration plans, capability portfolio strategy,
+  dynamic orchestration, multi-entity AI drafts with a privacy gateway,
+  organization policy inheritance and group consolidation, device
+  attestation/trusted time, CDC checkpoints with purpose limitation, and
+  model-generated role schemas.
 - Bilingual operator console with English as the default and Chinese switching.
 - GitHub CI for formatting, vet, tests, build and documentation presence.
 - Contribution, security, code-of-conduct and issue/PR templates.

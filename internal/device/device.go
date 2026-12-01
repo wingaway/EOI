@@ -29,12 +29,14 @@ type Device struct {
 	ChallengeAt  time.Time `json:"challenge_at,omitempty"`
 	// ChallengeExpiresAt / ChallengeUsed make the challenge a real nonce: a
 	// signature is accepted once, before it expires, and never twice.
-	ChallengeExpiresAt time.Time `json:"challenge_expires_at,omitempty"`
-	ChallengeUsed      bool      `json:"challenge_used,omitempty"`
-	Trusted            bool      `json:"trusted"`
-	Status             string    `json:"status"`
-	LastHeartbeat      time.Time `json:"last_heartbeat,omitempty"`
-	CreatedAt          time.Time `json:"created_at"`
+	ChallengeExpiresAt time.Time    `json:"challenge_expires_at,omitempty"`
+	ChallengeUsed      bool         `json:"challenge_used,omitempty"`
+	Trusted            bool         `json:"trusted"`
+	TrustLevel         string       `json:"trust_level,omitempty"` // hardware, os, software
+	Attestation        *Attestation `json:"attestation,omitempty"`
+	Status             string       `json:"status"`
+	LastHeartbeat      time.Time    `json:"last_heartbeat,omitempty"`
+	CreatedAt          time.Time    `json:"created_at"`
 }
 
 type Registry struct {

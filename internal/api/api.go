@@ -239,6 +239,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /v1/tenants/{tenant}/model-releases", s.createModelRelease)
 	s.mux.HandleFunc("GET /v1/tenants/{tenant}/model-releases/{version}", s.modelRelease)
 	s.mux.HandleFunc("POST /v1/tenants/{tenant}/model-releases/{version}/publish", s.publishModelRelease)
+	s.mux.HandleFunc("POST /v1/tenants/{tenant}/model-releases/{version}/eom/elements/{element}/approve", s.approveEOMElement)
 	s.mux.HandleFunc("POST /v1/tenants/{tenant}/model-releases/{version}/gray", s.grayModelRelease)
 	s.mux.HandleFunc("POST /v1/tenants/{tenant}/model-releases/{version}/activate", s.activateModelRelease)
 	s.mux.HandleFunc("POST /v1/tenants/{tenant}/model-releases/{version}/rollback", s.rollbackModelRelease)

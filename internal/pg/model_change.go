@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
+	"eoi/internal/model"
 	"eoi/internal/operating"
 	"eoi/internal/runtime"
 )
@@ -94,19 +95,33 @@ func (s *Service) ApplyModelChangeProposal(ctx context.Context, tenantID, propos
 			WHERE tenant_id=$1 AND objective_id=$2 FOR UPDATE`, tenantID, p.ObjectiveID).Scan(&currentTarget); err != nil {
 			return err
 		}
-		newTarget := currentTarget
-		if raw, ok := patch["target"]; ok {
-			value, ok := numericValue(raw)
-			if !ok {
-				return fmt.Errorf("%w: patch target must be numeric", operating.ErrInvalid)
+		var changeSet *model.ChangeSet
+		if raw, ok := patch["change_set"]; ok {
+			encoded, err := json.Marshal(raw)
+			if err != nil {
+				return fmt.Errorf("%w: change_set is invalid: %v", operating.ErrInvalid, err)
 			}
-			newTarget = value
-		} else if p.Recommendation == "review_target" || p.Recommendation == "review_target_and_guardrails" {
-			newTarget = p.Actual
+			var parsed model.ChangeSet
+			if err := json.Unmarshal(encoded, &parsed); err != nil {
+				return fmt.Errorf("%w: change_set is invalid: %v", operating.ErrInvalid, err)
+			}
+			changeSet = &parsed
 		}
-		if _, err := tx.Exec(ctx, `UPDATE eoi_core.operating_objective SET target=$3, updated_at=now()
-			WHERE tenant_id=$1 AND objective_id=$2`, tenantID, p.ObjectiveID, newTarget); err != nil {
-			return err
+		newTarget := currentTarget
+		if changeSet == nil {
+			if raw, ok := patch["target"]; ok {
+				value, ok := numericValue(raw)
+				if !ok {
+					return fmt.Errorf("%w: patch target must be numeric", operating.ErrInvalid)
+				}
+				newTarget = value
+			} else if p.Recommendation == "review_target" || p.Recommendation == "review_target_and_guardrails" {
+				newTarget = p.Actual
+			}
+			if _, err := tx.Exec(ctx, `UPDATE eoi_core.operating_objective SET target=$3, updated_at=now()
+				WHERE tenant_id=$1 AND objective_id=$2`, tenantID, p.ObjectiveID, newTarget); err != nil {
+				return err
+			}
 		}
 		merged := map[string]any{}
 		_ = json.Unmarshal(details, &merged)
@@ -118,9 +133,14 @@ func (s *Service) ApplyModelChangeProposal(ctx context.Context, tenantID, propos
 		merged["objective_id"] = p.ObjectiveID
 		merged["applied_by"] = actor
 		merged["applied_at"] = time.Now().UTC().Format(time.RFC3339)
-		// A change to the enterprise's target is a change to its model, so it
-		// must leave a real release artifact rather than only an objective edit.
-		releaseVersion, err := s.deriveModelReleaseTx(ctx, tx, tenantID, p.ID, p.Metric, newTarget, actor)
+		if changeSet != nil {
+			merged["change_set_id"] = changeSet.ID
+			merged["change_set"] = changeSet
+		}
+		// A change to the enterprise's target or model is a change to its
+		// operating model, so it must leave a real release artifact rather than
+		// only an objective edit.
+		releaseVersion, err := s.deriveModelReleaseTx(ctx, tx, tenantID, p.ID, p.Metric, newTarget, changeSet, actor)
 		if err != nil {
 			return err
 		}

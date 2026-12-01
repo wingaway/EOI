@@ -14,6 +14,17 @@ type ModelBlueprint struct {
 	Goals          []ModelGoal          `json:"goals,omitempty"`
 	Activities     []ModelActivity      `json:"activities,omitempty"`
 	Orchestrations []ModelOrchestration `json:"orchestrations,omitempty"`
+	Guardrails     []ModelGuardrail     `json:"guardrails,omitempty"`
+	PolicyRefs     []string             `json:"policy_refs,omitempty"`
+}
+
+// ModelGuardrail is an EOM performance constraint promoted into the plan.
+type ModelGuardrail struct {
+	Name   string  `json:"name"`
+	Metric string  `json:"metric"`
+	Min    float64 `json:"min,omitempty"`
+	Max    float64 `json:"max,omitempty"`
+	Unit   string  `json:"unit,omitempty"`
 }
 
 type ModelGoal struct {
@@ -29,6 +40,8 @@ type ModelActivity struct {
 	Goal       string      `json:"goal,omitempty"`
 	Capability string      `json:"capability,omitempty"`
 	DependsOn  []string    `json:"depends_on,omitempty"`
+	Condition  string      `json:"condition,omitempty"`
+	Priority   int         `json:"priority,omitempty"`
 	Tasks      []ModelTask `json:"tasks,omitempty"`
 }
 
@@ -37,6 +50,7 @@ type ModelTask struct {
 	Name       string   `json:"name,omitempty"`
 	Capability string   `json:"capability"`
 	DependsOn  []string `json:"depends_on,omitempty"`
+	Condition  string   `json:"condition,omitempty"`
 }
 
 type ModelOrchestration struct {

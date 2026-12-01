@@ -20,6 +20,7 @@ This directory contains the English design series and the complete Chinese archi
 | [12 · Rule expression language](en/12-rule-expression-language.md) | ERL/1.0 syntax, types, paths, three-valued logic, errors | Architects, backend |
 | [13 · Unified security architecture](en/13-unified-security-architecture.md) | Eight defense lines, control plane, enforcement, resilience | Architects, security |
 | [14 · Security and governance specification](en/14-security-and-governance-spec.md) | Identity, policy, grant, risk, delegation, APIs and invariants | Architects, security, backend |
+| [15 · Semantic closure](en/15-semantic-closure.md) | Seven semantic gaps: executable EOM, change sets, capability strategy, dynamic orchestration, AI privacy, multi-org/device/data, model-driven experience | Architects, backend, product |
 
 ## Chinese archive
 

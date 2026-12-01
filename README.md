@@ -55,6 +55,13 @@ All three share one type system, one rule language (ERL/1.0) and one set of life
 
 - **PostgreSQL 17 persistence** with row-level security across tenant data, model packages, entities, events, grants, audit chain, providers and roles.
 - **Model compiler** with parsing, type checking, semantic validation, dependency analysis, policy checks, compatibility analysis, tests and immutable packaging.
+- **Executable EOM**: nine enterprise-model checks, per-element provenance/approval and a release gate that blocks unapproved inferred elements.
+- **Typed model evolution**: JSON-Pointer change sets, package diff/impact and a migration plan with review/replay flags.
+- **Capability strategy**: L1–L4 map, L1–L5 maturity, eight portfolio dimensions, typed gaps, build/buy/partner/retain/retire dispositions and serial/parallel/conditional composition.
+- **Dynamic orchestration**: priority scheduling, capacity, preemption, condition evaluation, bounded retries, dependent blocking and replan/escalation.
+- **AI enterprise design**: multi-entity drafts and a privacy gateway with redaction, budgets and audit events.
+- **Multi-org and streaming data**: policy/role inheritance, group consolidation, internal-transaction elimination, device attestation/trusted time and CDC checkpoints with purpose limitation.
+- **Model-driven experience**: role schemas and field/action projections generated from the compiled package.
 - **Release lifecycle**: publish, canary, activate, rollback, diff and impact analysis.
 - **Behavior runtime**: commands, preconditions, state transitions, rules, events and effects.
 - **EEP**: providers, manifests, execution requests, signed grants, sessions, results, evidence and accountability records.

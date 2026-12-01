@@ -55,13 +55,14 @@ type Policy struct {
 // directory: listing nodes requires the tenant id, so one tenant cannot
 // enumerate another tenant's structure.
 type Tree struct {
-	mu      sync.RWMutex
-	nodes   map[string]map[string]Node   // tenant -> node id -> node
-	members map[string]map[string]Member // tenant -> member id -> member
+	mu       sync.RWMutex
+	nodes    map[string]map[string]Node   // tenant -> node id -> node
+	members  map[string]map[string]Member // tenant -> member id -> member
+	policies map[string]Policy            // node id -> local policy
 }
 
 func NewTree() *Tree {
-	return &Tree{nodes: map[string]map[string]Node{}, members: map[string]map[string]Member{}}
+	return &Tree{nodes: map[string]map[string]Node{}, members: map[string]map[string]Member{}, policies: map[string]Policy{}}
 }
 
 // NewTreeFromNodes rebuilds a tree from persisted rows. It is used by the PG

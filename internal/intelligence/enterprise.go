@@ -398,7 +398,11 @@ func buildDraftEOM(u *Understanding, pkgID, version string, anchor draftAnchor) 
 		facts := factsFor(u.Facts, domain)
 		items := []kernel.EOMElement{}
 		if len(facts) == 0 {
-			items = append(items, kernel.EOMElement{ID: "eom." + shortDomain(domain) + ".gap", Name: "Unspecified " + shortDomain(domain), Description: "No sourced fact; requires human input"})
+			items = append(items, kernel.EOMElement{
+				ID: "eom." + shortDomain(domain) + ".gap", Name: "Unspecified " + shortDomain(domain),
+				Description: "No sourced fact; requires human input",
+				Provenance:  &kernel.EOMProvenance{SourceType: "unspecified", Approval: kernel.EOMApproval{Status: "pending"}},
+			})
 		} else {
 			for i, f := range facts {
 				if i >= 3 {
@@ -408,7 +412,14 @@ func buildDraftEOM(u *Understanding, pkgID, version string, anchor draftAnchor) 
 				if len([]rune(name)) > 80 {
 					name = string([]rune(name)[:80])
 				}
-				items = append(items, kernel.EOMElement{ID: fmt.Sprintf("eom.%s.%d", shortDomain(domain), i+1), Name: name, Description: f.Statement})
+				provenance := &kernel.EOMProvenance{
+					SourceType: "inferred", Sources: append([]string(nil), f.SourceIDs...),
+					Confidence: f.Confidence, Approval: kernel.EOMApproval{Status: "pending"},
+				}
+				items = append(items, kernel.EOMElement{
+					ID: fmt.Sprintf("eom.%s.%d", shortDomain(domain), i+1), Name: name,
+					Description: f.Statement, Provenance: provenance,
+				})
 			}
 		}
 		elements[domain] = items
@@ -422,10 +433,16 @@ func buildDraftEOM(u *Understanding, pkgID, version string, anchor draftAnchor) 
 	operating := elements["operating_structure"][0]
 	performance := elements["performance_evolution_model"][0]
 	governance := elements["governance_model"][0]
+	strategy.Refs = []string{"metric:" + anchor.MetricID}
+	valueProp.Refs = []string{"capability:" + anchor.CapOpen}
+	valueCreation.Refs = []string{"command:" + anchor.Open, "capability:" + anchor.CapOpen}
 	capability.Refs = []string{"capability:" + anchor.CapOpen, "capability:" + anchor.CapClose}
 	operating.Refs = []string{"entity:" + anchor.Entity, "workspace:ws." + strings.ToLower(anchor.Entity)}
 	performance.Refs = []string{"metric:" + anchor.MetricID, "workspace:ws." + strings.ToLower(anchor.Entity)}
 	governance.Refs = []string{"policy:policy." + anchor.CapOpen}
+	elements["strategy_model"][0] = strategy
+	elements["value_proposition_model"][0] = valueProp
+	elements["value_creation_model"][0] = valueCreation
 	elements["capability_architecture"][0] = capability
 	elements["operating_structure"][0] = operating
 	elements["performance_evolution_model"][0] = performance

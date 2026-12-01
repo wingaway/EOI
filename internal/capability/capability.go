@@ -39,6 +39,8 @@ type Definition struct {
 	Risk         string    `json:"risk"`
 	Environments []string  `json:"environments"`
 	TargetLevel  int       `json:"target_level"`
+	Level        int       `json:"level,omitempty"`
+	Maturity     int       `json:"maturity,omitempty"`
 	Contract     *Contract `json:"contract,omitempty"`
 }
 

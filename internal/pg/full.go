@@ -143,15 +143,74 @@ func (s *Service) CreateModelRelease(ctx context.Context, tenantID string, pkg k
 	return &ModelRelease{TenantID: tenantID, Version: c.Package.Version, Digest: c.Digest, Status: "draft", ReleaseStatus: "draft", Notes: notes, CreatedAt: now, UpdatedAt: now}, nil
 }
 
-func (s *Service) PublishModelRelease(ctx context.Context, tenantID, version, actor string) (*ModelRelease, error) {
+func (s *Service) ApproveEOMElement(ctx context.Context, tenantID, version, elementID, actor string) (*kernel.Package, error) {
+	var out *kernel.Package
 	err := TenantTx(ctx, s.pool, tenantID, func(tx pgx.Tx) error {
-		var digest string
+		var packageJSON []byte
 		var releaseStatus string
-		if err := tx.QueryRow(ctx, `SELECT digest, release_status FROM eoi_core.model_package WHERE tenant_id=$1 AND version=$2`, tenantID, version).Scan(&digest, &releaseStatus); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT package_json, release_status FROM eoi_core.model_package
+			WHERE tenant_id=$1 AND version=$2 FOR UPDATE`, tenantID, version).Scan(&packageJSON, &releaseStatus); err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
 				return fmt.Errorf("%w: model release %s", runtime.ErrNotFound, version)
 			}
 			return err
+		}
+		if releaseStatus != "draft" {
+			return fmt.Errorf("model release %s is %s; EOM approval is only allowed on drafts", version, releaseStatus)
+		}
+		var pkg kernel.Package
+		if err := json.Unmarshal(packageJSON, &pkg); err != nil {
+			return fmt.Errorf("decode model package: %w", err)
+		}
+		if pkg.EOM == nil {
+			return fmt.Errorf("model release %s has no EOM", version)
+		}
+		if err := pkg.EOM.ApproveElement(elementID, actor, time.Now().UTC().Format(time.RFC3339)); err != nil {
+			return err
+		}
+		report, err := model.CompileDetailed(pkg)
+		if err != nil {
+			return err
+		}
+		encoded, err := json.Marshal(pkg)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE eoi_core.model_package SET package_json=$1::jsonb, digest=$2, updated_at=now()
+			WHERE tenant_id=$3 AND version=$4`, encoded, report.Digest, tenantID, version); err != nil {
+			return err
+		}
+		if err := appendReleaseEventTx(ctx, tx, tenantID, version, "eom_element_approved", actor, map[string]any{"element": elementID, "digest": report.Digest}); err != nil {
+			return err
+		}
+		out = &pkg
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (s *Service) PublishModelRelease(ctx context.Context, tenantID, version, actor string) (*ModelRelease, error) {
+	err := TenantTx(ctx, s.pool, tenantID, func(tx pgx.Tx) error {
+		var digest string
+		var releaseStatus string
+		var packageJSON []byte
+		if err := tx.QueryRow(ctx, `SELECT digest, release_status, package_json FROM eoi_core.model_package WHERE tenant_id=$1 AND version=$2`, tenantID, version).Scan(&digest, &releaseStatus, &packageJSON); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return fmt.Errorf("%w: model release %s", runtime.ErrNotFound, version)
+			}
+			return err
+		}
+		var pkg kernel.Package
+		if err := json.Unmarshal(packageJSON, &pkg); err != nil {
+			return fmt.Errorf("decode model package: %w", err)
+		}
+		if pkg.EOM != nil {
+			if err := kernel.RequireApprovedEOM(*pkg.EOM, pkg); err != nil {
+				return fmt.Errorf("model release %s cannot be published: %w", version, err)
+			}
 		}
 		if releaseStatus != "draft" && releaseStatus != "published" {
 			return fmt.Errorf("model release %s is %s, expected draft", version, releaseStatus)
