@@ -548,3 +548,7 @@ Interaction is not outside EOI's formal discipline. A production interaction sur
 - an interaction event and, where material, an audit record.
 
 A presentation is not a proof of business truth. An action is not a proof of outcome. The interaction layer must make the chain from claim to evidence and from request to verified result inspectable.
+
+## 18. Full development stance
+
+The interaction layer is developed in full, not as a vertical slice or a staged demo. This is a normative constraint on the build order above: an increment may be narrow in surface area, but it must preserve the semantic source, authority path, case spine and verification chain it touches. Demo data may not enter a tenant path; a presentation contract may not invent facts; an action may not bypass EEP. The formal position, rules and definition of done are in [19 · Full Development Stance](19-full-development-stance.md).

@@ -35,6 +35,7 @@ import (
 	"eoi/internal/ratelimit"
 	"eoi/internal/tenantstatus"
 	"eoi/internal/ui"
+	"eoi/web"
 )
 
 type csvFlag []string
@@ -415,7 +416,9 @@ func runServe(args []string) error {
 	root.Handle("/alerts/", apiServer.Handler())
 	root.Handle("/ui", http.RedirectHandler("/ui/", http.StatusFound))
 	root.Handle("/ui/", ui.Handler())
-	root.Handle("/", http.RedirectHandler("/ui/", http.StatusFound))
+	root.Handle("/workspace", http.RedirectHandler("/workspace/", http.StatusFound))
+	root.Handle("/workspace/", web.Handler())
+	root.Handle("/", http.RedirectHandler("/workspace/", http.StatusFound))
 
 	workerCtx, workerCancel := context.WithCancel(context.Background())
 	defer workerCancel()

@@ -16,7 +16,7 @@ EOI is an industry-agnostic enterprise operating kernel. The core contains no in
 - a **security and governance control plane** with policy, risk, grants, delegation and audit;
 - a **commercial control plane** with tenants, plans, quotas, invoices and platform operations;
 - a **human interaction layer** (EOI-IL) that separates intent, proposal, decision, authorization, execution and verification;
-- a **bilingual operator console** (English default, Chinese available) and a standalone interaction prototype.
+- a **model-driven web workbench** at `/workspace/`, a bilingual operator console at `/ui/`, and a standalone visual prototype.
 
 > This repository is the open-source core (`EOI Core`). It is a production-capable foundation, not a complete SaaS. See [Scope and status](#scope-and-status).
 
@@ -52,24 +52,23 @@ Security, governance, audit and data consistency cross all layers. They are not 
 
 All three share one type system, one rule language (ERL/1.0) and one set of lifecycle and permission semantics.
 
-## Interaction layer and web prototype
+## Interaction layer and web workbench
 
 EOI does not treat the interface as an ERP dashboard, a chat window, or a set of industry pages. The interaction layer is a separate architecture between the enterprise model and the person: it understands intent, resolves enterprise targets and context, renders a validated presentation contract, and routes every action through authorization and execution boundaries.
 
-The maintained specification is bilingual:
+The maintained specification is bilingual and normative:
 
 - [16 · Interaction philosophy](docs/en/16-interaction-philosophy.md) · [16 · 交互哲学](docs/zh/16-交互哲学.md)
 - [17 · Interaction architecture](docs/en/17-interaction-architecture.md) · [17 · 交互架构](docs/zh/17-交互架构.md)
 - [18 · Interaction boundaries](docs/en/18-interaction-boundaries.md) · [18 · 交互边界](docs/zh/18-交互边界.md)
+- [19 · Full development stance](docs/en/19-full-development-stance.md) · [19 · 全量开发立场](docs/zh/19-全量开发立场.md)
+- [20 · Web workbench contract](docs/en/20-web-workbench.md) · [20 · Web 工作台契约](docs/zh/20-Web工作台.md)
 
-A dependency-free web prototype lives at [`prototype/web/`](prototype/web/). Open `prototype/web/index.html` directly, or serve the folder:
+The maintained web client lives at [`web/`](web/), is embedded into the Go binary with `//go:embed`, and is served at `/workspace/`. It is a model-driven workbench, not a static concept page: it loads the active compiled package, workspace schemas, operating records, EEP sessions, capability maps, audit entries and model diffs from the `/v1` API. It renders one shared case spine across six lenses, derives claims and evidence from source records, and keeps decision, authorization, execution and verification as separate states. The browser composes requests; it does not execute business transactions by itself.
 
-```bash
-cd prototype/web
-python -m http.server 4173
-```
+[`prototype/web/`](prototype/web/) remains a dependency-free visual argument and design reference. It uses illustrative data only and is not the production path. It never executes a business transaction.
 
-Then open `http://127.0.0.1:4173`. The prototype uses illustrative data only. It demonstrates the interaction spaces, epistemic statuses, evidence drawers, decision and authorization separation, and the boundary between a presentation contract and a business command. It never executes a business transaction.
+The project is developed in full, not as an MVP or a vertical slice. The build order in the architecture documents is a dependency order, not a reduced product scope. The binding rules and the definition of done are in [19 · Full Development Stance](docs/en/19-full-development-stance.md).
 
 ## Formal core
 
@@ -122,9 +121,10 @@ The projection is a model-generated surface, not a hand-written industry console
 - **Enterprise intelligence**: understanding, model drafts, operating analysis, OpenAI-compatible LLM gateway and tool allow-list gateway.
 - **Devices**: registry, local-agent protocol, offline grants, signed commands and evidence.
 - **Commercial baseline**: plans, quotas, usage, Stripe Checkout invoices, webhooks and platform operations.
+- **Model-driven web workbench** at `/workspace/` with one shared case spine, six lenses, derived claims and evidence, SVG relationship and capability visualizations, governed decision / authorization / execution flows, model atlas and governance ledger.
 - **Operator console** at `/ui/` with English default and Chinese switching; eight role-oriented workspaces.
 - **Native deployment**: systemd + nginx + PostgreSQL, HA streaming replica, WAL archiving and PITR scripts. Docker is not required.
-- **Bilingual documentation**: English design series, a Chinese foundational archive, and a maintained bilingual interaction series (`16`–`18`).
+- **Bilingual documentation**: English design series and a maintained Chinese design series; the interaction and development series (`16`–`20`) is kept semantically aligned in both languages.
 
 The test suite covers unit, integration, PostgreSQL, OIDC, payment, provider, KMS, rate limiting, UI E2E, backup/restore and HA drills. Run `go test ./...` for the current result.
 
@@ -156,7 +156,7 @@ go run ./cmd/eoi-core serve -addr 127.0.0.1:8099 -tenants demo \
   -auth static -token local-dev-token-0123456789abcdef -actor local-operator -roles sales
 ```
 
-Open `http://127.0.0.1:8099/ui/`, tenant `demo`, token `local-dev-token-0123456789abcdef`.
+Open `http://127.0.0.1:8099/workspace/` for the model-driven workbench, or `http://127.0.0.1:8099/ui/` for the Operator Console. Tenant `demo`, token `local-dev-token-0123456789abcdef`.
 
 ### One-command demo reset
 
@@ -178,13 +178,15 @@ See [deploy/README.md](deploy/README.md) for PostgreSQL roles, migrations, syste
 ```text
 cmd/                 CLI entry point
 internal/            domain modules and adapters
+web/                 model-driven web workbench, embedded at /workspace/
+prototype/web/       dependency-free visual and interaction prototype
 api/                 HTTP/OpenAPI contracts
 deploy/              systemd, nginx, PostgreSQL, OIDC, observability
 domainpacks/         industry model packages
 scripts/             verification, E2E and operations scripts
 spec/                formal axioms, semantics, self-model and protocol specifications
 docs/en/             English design series
-docs/zh/             Chinese historical design archive
+docs/zh/             Chinese design series and maintained bilingual counterparts
 ```
 
 Key modules:
@@ -208,6 +210,7 @@ Key modules:
 | `internal/intelligence` | Understanding, drafts, LLM and tool gateway |
 | `internal/device` | Device registry and local-agent protocol |
 | `internal/ui` | Operator console and i18n |
+| `web` | Embedded model-driven workbench: case spine, six lenses, SVG visualizations, EEP and governance surfaces |
 | `internal/billing` | Plans, quotas and invoices |
 
 ## Documentation
@@ -230,14 +233,19 @@ Key modules:
 - [13 · Unified security architecture](docs/en/13-unified-security-architecture.md)
 - [14 · Security and governance specification](docs/en/14-security-and-governance-spec.md)
 - [15 · Semantic closure](docs/en/15-semantic-closure.md)
+- [16 · Interaction philosophy](docs/en/16-interaction-philosophy.md)
+- [17 · Interaction architecture](docs/en/17-interaction-architecture.md)
+- [18 · Interaction boundaries](docs/en/18-interaction-boundaries.md)
+- [19 · Full development stance](docs/en/19-full-development-stance.md)
+- [20 · Web workbench contract](docs/en/20-web-workbench.md)
 
-### Chinese archive
+### Chinese design series
 
-The foundational Chinese series (`00`–`14`) is preserved in [`docs/zh/`](docs/zh/) as a historical record. The status and acceptance reports `30`–`49` remain in git history but are not part of the current tree. The English series is the maintained entry point; where the two differ, the English documents and `spec/` describe the current system.
+The Chinese design series (`00`–`14` and the maintained bilingual `16`–`20`) is in [`docs/zh/`](docs/zh/). It is a design record, not a frozen archive. The status and acceptance reports `30`–`49` remain in git history but are not part of the current tree. The English series is the maintained international entry point for `00`–`15`; the interaction and development series `16`–`20` is maintained in both languages.
 
 ## UI language
 
-The console defaults to English. The top bar switches between **EN** and **中文**. The choice is stored in `localStorage` under `eoi.lang`; any value other than `zh` falls back to English. Static labels, validation messages, toasts, workspace names, status chips and table content are translated through `internal/ui/i18n.js` and the `t()` helper in `internal/ui/app.js`.
+The workbench and console default to English. The top bar switches between **EN** and **中文**. The choice is stored in `localStorage` under `eoi.workbench.lang` for `/workspace/` and `eoi.lang` for `/ui/`; any value other than `zh` falls back to English.
 
 ## Security
 

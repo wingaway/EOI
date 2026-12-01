@@ -109,9 +109,9 @@ Model change, capability change, organization change, process change and technol
 
 Executive view (goals, outcomes, risk), operating view (activities, tasks, bottlenecks), capability view (portfolio, gaps, providers), governance view (authority, risk, audit) and evolution view (change proposals, history, evidence).
 
-## 13. EOM MVP: Customer-to-Cash
+## 13. EOM delivery baseline: Customer-to-Cash
 
-The first complete operating loop covers lead → opportunity → quote → order → fulfillment → invoice → payment → reconciliation. It exercises structural objects, behavioral commands, operational goals, capability providers, grants, events, evidence and metrics end to end.
+The complete operating loop covers lead → opportunity → quote → order → fulfillment → invoice → payment → reconciliation. It exercises structural objects, behavioral commands, operational goals, capability providers, grants, events, evidence and metrics end to end.
 
 ## 14. Closing principle
 

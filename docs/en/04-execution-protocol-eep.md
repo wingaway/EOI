@@ -155,9 +155,9 @@ Every execution carries `execution_id`; every business command carries `command_
 - An agent may request, but only a Grant authorizes.
 - A Grant may be rechecked and revoked at execution time.
 
-## 13. API and MVP
+## 13. API and delivery baseline
 
-The MVP exposes capability manifests, execution requests, grants, sessions, results and accountability records over HTTP, with PostgreSQL persistence, tenant isolation and audit. UI actions issue a single-use Grant before invoking the command.
+The delivery baseline exposes capability manifests, execution requests, grants, sessions, results and accountability records over HTTP, with PostgreSQL persistence, tenant isolation and audit. UI actions issue a single-use Grant before invoking the command.
 
 ## 14. Relationship to EOI modules
 

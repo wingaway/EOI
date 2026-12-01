@@ -353,7 +353,7 @@ EEP Adapter Interface（统一输入/输出/授权/状态/事件）
 | Revocation | 可撤销身份、授权、执行权限 |
 | Sandboxing | 不可信 Agent、插件、外部代码隔离运行 |
 
-## 13. 接口与 MVP
+## 13. 接口与交付基线
 
 核心六组：
 
@@ -365,9 +365,9 @@ EEP Adapter Interface（统一输入/输出/授权/状态/事件）
 
 实现工件：`execution/schema.sql`（7 张表）、`governance/schema.sql`（2 张表）、`execution/openapi.yaml`（16 个路径、29 个 schema，前缀暂定 `/execution/v1`）、`execution/conformance.json`（13 条契约用例）。DDL 已在临时 PostgreSQL 17 跑通；OpenAPI 已通过规范校验；`internal/execution` 已实现内存服务、16 个路径的 HTTP handler（JWT/静态 Bearer + RBAC，可绑定 tenant/actor）、PostgreSQL 单命令事务 repository 与 conformance runner（13/13 通过）。每条写命令在一个 PostgreSQL 事务内提交或回滚。
 
-### MVP
+### 交付基线
 
-| 模块 | 首期 |
+| 模块 | 交付基线 |
 |---|---|
 | Provider Registry | 人、Agent、软件、设备 |
 | Capability Manifest | 声明与版本 |

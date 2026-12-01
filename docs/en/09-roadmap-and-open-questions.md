@@ -2,7 +2,7 @@
 
 **Chinese original:** [../zh/09-演进路线与开放问题.md](../zh/09-演进路线与开放问题.md)
 
-EOI is a long-horizon architecture with a deliberately narrow first loop. The roadmap is organized around management gates, not feature counts.
+EOI is a long-horizon architecture. Its domain loop is complete rather than narrow; the roadmap is organized around management gates, not feature counts.
 
 ## 1. Four management gates
 
@@ -23,7 +23,7 @@ Passing a demo is not passing a gate.
 4. **Commercial baseline** — tenancy, billing, OIDC, HA, backup, preflight.
 5. **Adaptive enterprise** — model evolution, capability network, device execution and multi-domain packs.
 
-## 3. Current main line and historical MVP chain
+## 3. Current main line and historical delivery chain
 
 ### 3.0 Current main line: clinic pilot → production hardening
 

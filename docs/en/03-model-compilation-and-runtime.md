@@ -133,7 +133,7 @@ Model definitions, model packages, runtime instances, events, audit records, gra
 
 A compiler that validates a different language from the runtime is worse than no compiler: it creates false confidence. EOI uses one schema, one type system, one rule evaluator and one lifecycle definition for both.
 
-## 10. Compiler MVP
+## 10. Compiler delivery baseline
 
 The current implementation covers: envelope parsing, structural and behavioral type checks, dependency resolution, policy checks, compatibility classification, package digest and signature verification, and immutable release storage. It intentionally does not attempt arbitrary automatic data migration.
 

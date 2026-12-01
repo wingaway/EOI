@@ -157,9 +157,9 @@ Meta-model schema, definition, package and instance model version.
 
 Compatible, migrating and breaking. Each has a different approval and rollout path.
 
-## 9. Build roadmap and MVP
+## 9. Build roadmap and delivery scope
 
-### 9.1 Six batches
+### 9.1 Six implementation orders
 
 1. Kernel and model envelope.
 2. Compiler and release.
@@ -168,12 +168,14 @@ Compatible, migrating and breaking. Each has a different approval and rollout pa
 5. Governance, commercial baseline and UI.
 6. Intelligence and model evolution.
 
-### 9.2 MVP must-haves and deferrals
+The numbers are a dependency order, not a product scope. No order may bypass the model, authority or verification boundary of another, and no order is a slice that may ship with simulated semantics.
 
-Must: one domain pack end to end, real PostgreSQL, Grant-based execution, audit, role workspaces, model release/rollback, bilingual UI.
+### 9.2 Delivery obligations and deferrals
+
+Must: a complete enterprise loop across model, compiler, runtime, EEP, governance and experience, exercised with a real domain pack and a real PostgreSQL tenant; Grant-based execution; audit; role workspaces; model release and rollback; bilingual UI.
 Defer: multi-region, self-service signup, tax automation, HSM, marketplace.
 
-### 9.3 First C2C scope
+### 9.3 C2C full validation scope
 
 Lead, opportunity, quote, order, fulfillment, invoice, payment, reconciliation, with evidence and metrics.
 
