@@ -22,12 +22,31 @@ This directory contains the English design series and the complete Chinese archi
 | [14 · Security and governance specification](en/14-security-and-governance-spec.md) | Identity, policy, grant, risk, delegation, APIs and invariants | Architects, security, backend |
 | [15 · Semantic closure](en/15-semantic-closure.md) | Seven semantic gaps: executable EOM, change sets, capability strategy, dynamic orchestration, AI privacy, multi-org/device/data, model-driven experience | Architects, backend, product |
 
+## Formal core
+
+The formal contract lives outside the narrative series:
+
+| Document | Topic |
+|---|---|
+| [Axioms](../spec/axioms.md) | Representation completeness, execution determinism, change accountability, five closures |
+| [Semantics](../spec/semantics.md) | Executable subset, transitions, rules, events, evolution, projection, error taxonomy |
+| [Self-model](../spec/self-model.md) | EOI described, compiled, verified and projected by EOI |
+| [`self-model.json`](../spec/self-model.json) | Executable self-model package |
+
+Verification entry points:
+
+```bash
+go run ./cmd/eoi-core verify -all
+go run ./cmd/eoi-core project -pack spec/self-model.json -role architect -out artifacts/self-projection.html
+```
+
+
 ## Chinese archive
 
 The Chinese originals are in [`zh/`](zh/). They include:
 
-- the full foundational series `00`–`14`;
-- the complete system replanning and execution reports `30`–`49`;
+- the foundational series `00`–`14`;
+- the historical system replanning and execution reports `30`–`49` remain in git history but are not part of the current public archive;
 - the original Chinese README.
 
 The Chinese archive preserves the design history, including status reports and acceptance evidence. The English series is the maintained international entry point. Where the two differ in emphasis, the English document describes the current architecture; the Chinese original records how it evolved.
