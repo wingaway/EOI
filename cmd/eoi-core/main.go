@@ -28,12 +28,24 @@ import (
 
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Println("usage: eoi-core <validate|demo|demo-reset|pilot-reset|provision|migrate|preflight|serve|healthcheck> [flags]")
+		fmt.Println("usage: eoi-core <validate|verify|project|generate|demo|demo-reset|pilot-reset|provision|migrate|preflight|serve|healthcheck> [flags]")
 		os.Exit(2)
 	}
 	switch os.Args[1] {
 	case "validate":
 		if err := runValidate(os.Args[2:]); err != nil {
+			log.Fatal(err)
+		}
+	case "verify":
+		if err := runVerify(os.Args[2:]); err != nil {
+			log.Fatal(err)
+		}
+	case "project":
+		if err := runProject(os.Args[2:]); err != nil {
+			log.Fatal(err)
+		}
+	case "generate":
+		if err := runGenerate(os.Args[2:]); err != nil {
 			log.Fatal(err)
 		}
 	case "demo":

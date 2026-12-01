@@ -1,0 +1,314 @@
+# EOI 语义规范
+
+> 本文定义 EOI 可执行子集的操作语义。它是 `internal/semantics` 参考解释器与
+> `internal/runtime` 生产运行时共同遵守的契约。规范优先于实现；实现之间不一致时，
+> 以本文和差分测试暴露的反例为准。
+
+## 1. 范围
+
+本文覆盖：
+
+- 模型包的语法域与摘要；
+- 实体创建、命令执行、状态转移；
+- 规则求值、授权上下文与拒绝；
+- 事件与证据；
+- 模型演化的兼容性；
+- 模型到角色界面的投影。
+
+本文不覆盖：
+
+- 具体行业对象的业务含义；
+- 外部连接器的传输协议；
+- 数据库事务隔离级别；
+- UI 视觉设计。
+
+这些可以实现，但不得改变本文定义的可观察行为。
+
+## 2. 语法域
+
+一个模型包 \(P\) 是八元组：
+
+\[
+P = \langle \mathrm{id}, \mathrm{version}, E, C, R, V, G, W \rangle
+\]
+
+其中：
+
+- \(E\)：实体集合；
+- \(C\)：命令集合；
+- \(R\)：规则集合；
+- \(V\)：事件契约集合；
+- \(G\)：目标与度量集合；
+- \(W\)：工作空间与投影集合。
+
+完整字段以 `internal/kernel.Package` 为准。关键对象如下。
+
+### 2.1 实体
+
+\[
+e = \langle \mathrm{name}, A, S, s_0, \mathrm{constraints} \rangle
+\]
+
+- \(A\)：属性集合，每个属性有名称、类型、是否必需；
+- \(S\)：状态集合；
+- \(s_0 \in S\)：初始状态；
+- \(\mathrm{constraints}\)：实体级规则表达式。
+
+实体实例是二元组 \((s, \alpha)\)，其中 \(s \in S\)，\(\alpha\) 是属性到值的映射。实例的可观察状态是：
+
+\[
+\mathrm{obs}(s,\alpha) = \{s\} \cup \{ (k,\alpha(k)) \mid k \in A \}
+\]
+
+这就是公理 A1 中「模型可观察属性」的来源。
+
+### 2.2 命令
+
+\[
+c = \langle \mathrm{name}, e, \mathrm{From}, \mathrm{to}, \pi, \kappa, \rho, a, \mathrm{pre} \rangle
+\]
+
+- \(e\)：所属实体；
+- \(\mathrm{From} \subseteq S\)：允许的源状态集合；
+- \(\mathrm{to} \in S\)：目标状态；
+- \(\pi\)：权限标识；
+- \(\kappa\)：能力标识；
+- \(\rho\)：风险级别；
+- \(a\)：是否需要审批；
+- \(\mathrm{pre}\)：命令级前置条件表达式。
+
+命令是**受保护的状态转移**，不是任意函数。它只能把实例从 `From` 中的状态带到 `to`。
+
+### 2.3 规则
+
+\[
+r = \langle \mathrm{id}, \mathrm{kind}, e, c, \phi, \mathrm{effect}, \mathrm{message} \rangle
+\]
+
+- \(\mathrm{kind}\)：规则作用域（实体、命令、包级等）；
+- \(\phi\)：ERL 表达式；
+- \(\mathrm{effect} \in \{\mathrm{allow}, \mathrm{require}, \mathrm{deny}\}\)。
+
+`effect` 的语义必须与 `internal/kernel` 的注释一致：
+
+- `deny`：\(\phi\) 为真时拒绝；
+- `allow` / `require`：\(\phi\) 为假时拒绝。
+
+求值出错（字段缺失、类型不匹配、除零等）一律视为拒绝，而不是「默认通过」。
+
+## 3. 包与摘要
+
+包必须先通过语法与语义校验，才能进入编译：
+
+\[
+\mathrm{Valid}(P) \Longrightarrow \mathrm{Compile}(P) = \langle P, D(P) \rangle
+\]
+
+\(D(P)\) 是内容摘要，作为模型的语义身份。摘要必须满足：
+
+1. 同一语义内容产生同一摘要；
+2. 任一影响可观察行为的字段变化都改变摘要；
+3. 仅空白、键顺序等无语义差异不改变摘要。
+
+运行时按摘要固定模型版本。加载同一版本号但不同摘要的包必须失败，而不是静默覆盖。
+
+## 4. 状态机语义
+
+### 4.1 创建
+
+对实体 \(e\) 与属性映射 \(\alpha\)：
+
+\[
+\mathrm{Create}(e, \alpha) =
+\begin{cases}
+(s_0, \alpha) & \text{若 } \alpha \text{ 满足属性约束且实例不存在} \\
+\bot & \text{否则}
+\end{cases}
+\]
+
+属性约束：
+
+- 未声明的属性出现 → 拒绝；
+- 必需属性缺失、为 `null` 或为空字符串 → 拒绝；
+- 实例 ID 为空或重复 → 拒绝。
+
+创建不触发命令规则。创建是模型外的初始化操作，但仍受实体约束。
+
+### 4.2 执行
+
+对实例 \((s,\alpha)\)、命令 \(c\)、主体 \(\gamma\)、上下文 \(\Gamma\)：
+
+\[
+\mathrm{Execute}((s,\alpha), c, \gamma, \Gamma) =
+\begin{cases}
+(s', \alpha') & \text{若 } s \in \mathrm{From}_c \text{ 且规则通过} \\
+\bot & \text{否则}
+\end{cases}
+\]
+
+其中 \(s' = \mathrm{to}_c\)，\(\alpha'\) 是执行后的属性映射。当前实现不修改属性，只改变状态；未来的属性写入必须作为显式命令语义加入，不能由适配器暗改。
+
+执行顺序是固定的：
+
+1. 定位实例；不存在 → `not_found`；
+2. 定位命令；不存在 → `invalid_transition`；
+3. 检查源状态；不在 `From` → `invalid_transition`，状态不变；
+4. 构造规则上下文；
+5. 依次求值实体约束、命令前置条件、包级规则；
+6. 任一规则拒绝 → `rule_rejected`，状态不变；
+7. 状态改为 `to`；
+8. 产生事件；
+9. 返回新实例与事件。
+
+第 3 步失败也必须产生一个可观察的拒绝步骤；参考解释器把它记录为 `Step`，生产 runtime 返回错误。二者都不得改变状态。
+
+## 5. 规则上下文
+
+规则上下文是一个稳定的映射，至少包含：
+
+```json
+{
+  "self":    { "...attributes": "...", "state": "..." },
+  "command": { "name": "...", "from": "...", "to": "...", "risk": "..." },
+  "actor":   { "id": "...", "kind": "..." },
+  "tenant":  { "id": "..." },
+  "now":     "RFC3339 timestamp",
+  "risk":    "..."
+}
+```
+
+调用方可以通过 `supplied` 覆盖或补充上下文：
+
+- `self` 做**合并**，不是整体替换；
+- 其他键做覆盖；
+- 覆盖后的上下文必须仍然满足规则表达式的类型要求。
+
+`now` 是显式上下文，不是隐藏时钟。参考解释器与生产 runtime 都允许调用方提供 `now`；差分测试应固定 `now`，否则依赖时间的规则不可比较。
+
+## 6. 事件与证据
+
+命令成功后产生事件：
+
+\[
+\mathrm{Event} = \langle \mathrm{tenant}, e, \mathrm{id}, c, s, s', \gamma, t \rangle
+\]
+
+事件契约 \(v \in V\) 可以要求：
+
+- `required_fields`：命令属性中必须出现的字段；
+- `evidence_required`：必须携带证据。
+
+契约不满足 → 拒绝执行。事件不是日志的附属品，而是**模型声明的可观察输出**。
+
+证据（evidence）是事件的可归档附件。证据的摘要、来源与保留策略由治理层负责；语义层只要求「需要证据时，证据必须存在」。
+
+## 7. 授权语义
+
+命令带有权限 \(\pi\) 与能力 \(\kappa\)。授权判定发生在执行之前：
+
+\[
+\mathrm{Authorized}(\gamma, \pi, \kappa, \Gamma) \Longrightarrow \mathrm{Execute}
+\]
+
+本文不规定授权算法的内部结构（RBAC、ABAC、Grant 链均可），但规定：
+
+1. 未授权的命令不得进入规则求值；
+2. 授权拒绝与规则拒绝必须是不同错误类别；
+3. 拒绝不得产生成功事件；
+4. 授权上下文中的主体、租户、风险必须与规则上下文一致。
+
+`eoi-core verify` 检查命令是否声明了权限与能力；运行时的 Grant 链负责检查「这个主体是否真的拥有它」。
+
+## 8. 演化语义
+
+模型变更是一个受治理的转移：
+
+\[
+\Delta: P_i \to P_{i+1}
+\]
+
+`CompileEvolution(base, next)` 必须区分：
+
+- **合法增量**：新增可选属性、新增命令、放宽前置条件等；
+- **破坏性变更**：删除实体、删除状态、收窄状态集合、改变命令目标、删除被引用对象等。
+
+合法增量可以自动通过；破坏性变更必须被拒绝，或进入显式审批与迁移流程。任何变更都不得让已存在实例落入未定义状态。
+
+演化闭包的判定条件：
+
+\[
+\mathrm{CompileEvolution}(P_i,P_{i+1}) \text{ 成功} \Longrightarrow \forall x \in \mathrm{Instances}(P_i): \mathrm{Defined}_{P_{i+1}}(x)
+\]
+
+即：旧实例在新模型中仍然有定义。
+
+## 9. 投影语义
+
+投影是角色 \(r\) 到界面的映射：
+
+\[
+\pi_r(P) = \langle \mathrm{fields}, \mathrm{actions}, \mathrm{sections} \rangle
+\]
+
+约束：
+
+1. 投影字段必须来自实体属性或 `state`；
+2. 投影动作必须来自该工作空间声明的命令；
+3. 投影权限必须与命令权限一致；
+4. 投影分区类型只能是 `list`、`detail`、`form`、`metric`、`timeline`、`actions`；
+5. 投影不得发明模型中没有的字段、动作或状态。
+
+投影器是**通用**的：它不知道行业，只认识模型原语。行业界面不是手写页面，而是模型在角色维度上的像。
+
+## 10. 参考解释器与差分一致性
+
+参考解释器 `internal/semantics.Machine` 是本文的可执行版本。它：
+
+- 不依赖 PostgreSQL、HTTP、消息队列；
+- 不做授权判定，只记录主体事实；
+- 记录 `Step` 序列，便于逐步比较；
+- 与生产 runtime 共享 `kernel.Package.EvaluateRuntimeRules`。
+
+差分测试比较：
+
+- 每一步是否出错；
+- 成功步骤的 `from` / `to` / `state`；
+- 成功执行次数；
+- 事件数量。
+
+已知边界：当前差分测试共享同一个规则求值器，因此主要验证状态机、错误路径与事件路径，**尚未独立验证 ERL 求值器本身**。要完成更强的语义闭包，需要独立的 ERL 参考求值器或基于属性的求值测试。
+
+## 11. 错误分类
+
+| 类别 | 含义 | 状态是否改变 |
+|---|---|---|
+| `not_found` | 实例、实体或命令不存在 | 否 |
+| `invalid_transition` | 当前状态不允许该命令 | 否 |
+| `validation_failed` | 属性、ID、包结构不合法 | 否 |
+| `rule_rejected` | 规则或前置条件拒绝 | 否 |
+| `unauthorized` | 授权失败 | 否 |
+| `contract_violation` | 事件契约或证据要求不满足 | 否 |
+
+错误必须可识别。调用方不得把 `rule_rejected` 降级为通用 500，也不得把 `unauthorized` 伪装成 `not_found` 来隐藏权限模型。
+
+## 12. 最小实现检查表
+
+一个实现要声称自己符合本规范，至少要通过：
+
+1. `go test ./internal/semantics -count=1 -v`
+2. `go test ./internal/generator -count=1 -v`
+3. `go test ./internal/projection -count=1 -v`
+4. `go run ./cmd/eoi-core verify -all`
+5. `go run ./cmd/eoi-core project -pack spec/self-model.json -role architect -out artifacts/self-projection.html`
+
+第 1 项验证参考解释器与差分；第 2 项验证模型空间与变异；第 3 项验证通用投影；第 4 项验证全部领域包与自指模型；第 5 项验证自指模型可以被投影为可操作界面。
+
+## 13. 与公理的对应
+
+| 公理 | 语义保证 |
+|---|---|
+| A1 表示无损 | 未声明属性、未声明命令、未声明状态一律拒绝 |
+| A2 执行不分叉 | 固定顺序、固定上下文、参考解释器与生产 runtime 差分 |
+| A3 变更不失责 | 演化检查、摘要固定、破坏性变更阻断 |
+
+语义规范不是公理的注释，而是公理在可执行层面的展开。若二者冲突，以公理为目标、以本文为当前实现契约，并通过反例修正实现。

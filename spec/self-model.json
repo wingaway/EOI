@@ -1,0 +1,540 @@
+{
+  "id": "eoi.self",
+  "version": "1.0.0",
+  "description": "EOI describes itself: the model package, change, execution, capability, evidence and verification primitives that make the kernel self-hosting.",
+  "entities": [
+    {
+      "name": "ModelPackage",
+      "attributes": [
+        { "name": "name", "type": "string", "required": true },
+        { "name": "version", "type": "string", "required": true },
+        { "name": "digest", "type": "string", "required": true }
+      ],
+      "states": ["draft", "compiled", "published", "retired"],
+      "initial": "draft"
+    },
+    {
+      "name": "ModelChange",
+      "attributes": [
+        { "name": "rationale", "type": "string", "required": true },
+        { "name": "author", "type": "string", "required": true }
+      ],
+      "states": ["proposed", "validated", "applied", "rolled_back"],
+      "initial": "proposed"
+    },
+    {
+      "name": "Execution",
+      "attributes": [
+        { "name": "command", "type": "string", "required": true },
+        { "name": "evidence", "type": "string", "required": true }
+      ],
+      "states": ["requested", "authorized", "completed", "failed"],
+      "initial": "requested"
+    },
+    {
+      "name": "Capability",
+      "attributes": [
+        { "name": "name", "type": "string", "required": true }
+      ],
+      "states": ["declared", "bound", "retired"],
+      "initial": "declared"
+    },
+    {
+      "name": "EvidenceRecord",
+      "attributes": [
+        { "name": "kind", "type": "string", "required": true },
+        { "name": "digest", "type": "string", "required": true }
+      ],
+      "states": ["recorded", "archived"],
+      "initial": "recorded"
+    },
+    {
+      "name": "VerificationRun",
+      "attributes": [
+        { "name": "scope", "type": "string", "required": true },
+        { "name": "result", "type": "string", "required": true }
+      ],
+      "states": ["running", "passed", "failed"],
+      "initial": "running"
+    }
+  ],
+  "commands": [
+    {
+      "name": "CompilePackage",
+      "entity": "ModelPackage",
+      "from": ["draft"],
+      "to": "compiled",
+      "permission": "eoi.model.compile",
+      "capability": "eoi.compile",
+      "risk": "R2"
+    },
+    {
+      "name": "PublishPackage",
+      "entity": "ModelPackage",
+      "from": ["compiled"],
+      "to": "published",
+      "permission": "eoi.model.publish",
+      "capability": "eoi.publish",
+      "risk": "R3",
+      "requires_approval": true
+    },
+    {
+      "name": "RetirePackage",
+      "entity": "ModelPackage",
+      "from": ["published"],
+      "to": "retired",
+      "permission": "eoi.model.retire",
+      "capability": "eoi.publish",
+      "risk": "R3"
+    },
+    {
+      "name": "ValidateChange",
+      "entity": "ModelChange",
+      "from": ["proposed"],
+      "to": "validated",
+      "permission": "eoi.change.validate",
+      "capability": "eoi.evolve",
+      "risk": "R2"
+    },
+    {
+      "name": "ApplyChange",
+      "entity": "ModelChange",
+      "from": ["validated"],
+      "to": "applied",
+      "permission": "eoi.change.apply",
+      "capability": "eoi.evolve",
+      "risk": "R3",
+      "requires_approval": true
+    },
+    {
+      "name": "RollbackChange",
+      "entity": "ModelChange",
+      "from": ["applied"],
+      "to": "rolled_back",
+      "permission": "eoi.change.rollback",
+      "capability": "eoi.evolve",
+      "risk": "R3",
+      "requires_approval": true
+    },
+    {
+      "name": "AuthorizeExecution",
+      "entity": "Execution",
+      "from": ["requested"],
+      "to": "authorized",
+      "permission": "eoi.execution.authorize",
+      "capability": "eoi.execute",
+      "risk": "R3",
+      "requires_approval": true
+    },
+    {
+      "name": "CompleteExecution",
+      "entity": "Execution",
+      "from": ["authorized"],
+      "to": "completed",
+      "permission": "eoi.execution.complete",
+      "capability": "eoi.execute",
+      "risk": "R2"
+    },
+    {
+      "name": "FailExecution",
+      "entity": "Execution",
+      "from": ["authorized"],
+      "to": "failed",
+      "permission": "eoi.execution.fail",
+      "capability": "eoi.execute",
+      "risk": "R2"
+    },
+    {
+      "name": "BindCapability",
+      "entity": "Capability",
+      "from": ["declared"],
+      "to": "bound",
+      "permission": "eoi.capability.bind",
+      "capability": "eoi.compile",
+      "risk": "R2"
+    },
+    {
+      "name": "RetireCapability",
+      "entity": "Capability",
+      "from": ["bound"],
+      "to": "retired",
+      "permission": "eoi.capability.retire",
+      "capability": "eoi.compile",
+      "risk": "R2"
+    },
+    {
+      "name": "ArchiveEvidence",
+      "entity": "EvidenceRecord",
+      "from": ["recorded"],
+      "to": "archived",
+      "permission": "eoi.evidence.archive",
+      "capability": "eoi.audit",
+      "risk": "R1"
+    },
+    {
+      "name": "PassVerification",
+      "entity": "VerificationRun",
+      "from": ["running"],
+      "to": "passed",
+      "permission": "eoi.verify.pass",
+      "capability": "eoi.verify",
+      "risk": "R1"
+    },
+    {
+      "name": "FailVerification",
+      "entity": "VerificationRun",
+      "from": ["running"],
+      "to": "failed",
+      "permission": "eoi.verify.fail",
+      "capability": "eoi.verify",
+      "risk": "R1"
+    }
+  ],
+  "capabilities": [
+    { "id": "eoi.compile", "environments": ["business", "software"] },
+    { "id": "eoi.publish", "environments": ["business", "human"] },
+    { "id": "eoi.execute", "environments": ["business", "software", "human"] },
+    { "id": "eoi.evolve", "environments": ["business", "software"] },
+    { "id": "eoi.verify", "environments": ["business", "software"] },
+    { "id": "eoi.audit", "environments": ["software"] }
+  ],
+  "goals": [
+    {
+      "id": "semantic_closure",
+      "name": "Semantic closure",
+      "owner": "human:architect",
+      "capability": "eoi.verify",
+      "metric": "invariant_violations",
+      "target": 0
+    },
+    {
+      "id": "governance_closure",
+      "name": "Governance closure",
+      "owner": "human:operator",
+      "capability": "eoi.execute",
+      "metric": "unauthorized_writes",
+      "target": 0
+    },
+    {
+      "id": "evolution_closure",
+      "name": "Evolution closure",
+      "owner": "human:architect",
+      "capability": "eoi.evolve",
+      "metric": "rollback_failures",
+      "target": 0
+    }
+  ],
+  "metrics": [
+    { "id": "invariant_violations", "name": "Invariant violations", "unit": "count", "target": 0 },
+    { "id": "unauthorized_writes", "name": "Unauthorized writes", "unit": "count", "target": 0 },
+    { "id": "rollback_failures", "name": "Rollback failures", "unit": "count", "target": 0 }
+  ],
+  "relations": [
+    { "name": "package_has_change", "from": "ModelPackage", "to": "ModelChange", "cardinality": "many" },
+    { "name": "execution_uses_capability", "from": "Execution", "to": "Capability", "cardinality": "many" },
+    { "name": "execution_produces_evidence", "from": "Execution", "to": "EvidenceRecord", "cardinality": "many" }
+  ],
+  "policies": [
+    {
+      "id": "architect_can_compile",
+      "name": "Architect can compile",
+      "effect": "allow",
+      "roles": ["architect"],
+      "permissions": ["eoi.model.compile", "eoi.change.validate", "eoi.verify.pass", "eoi.verify.fail"],
+      "risk": "R2"
+    },
+    {
+      "id": "operator_can_execute",
+      "name": "Operator can execute",
+      "effect": "allow",
+      "roles": ["operator"],
+      "permissions": ["eoi.execution.complete", "eoi.execution.fail", "eoi.execution.authorize"],
+      "risk": "R2"
+    }
+  ],
+  "rules": [
+    {
+      "id": "publish_requires_digest",
+      "name": "Published model requires a digest",
+      "kind": "guard",
+      "entity": "ModelPackage",
+      "command": "PublishPackage",
+      "expression": "self.digest != ''",
+      "effect": "require",
+      "message": "cannot publish a model without a digest"
+    }
+  ],
+  "events": [
+    {
+      "id": "model_package.compiled",
+      "name": "Model package compiled",
+      "entity": "ModelPackage",
+      "command": "CompilePackage",
+      "type": "ModelPackage.Compiled",
+      "required_fields": ["digest"]
+    },
+    {
+      "id": "model_package.published",
+      "name": "Model package published",
+      "entity": "ModelPackage",
+      "command": "PublishPackage",
+      "type": "ModelPackage.Published",
+      "required_fields": ["digest"]
+    },
+    {
+      "id": "model_package.retired",
+      "name": "Model package retired",
+      "entity": "ModelPackage",
+      "command": "RetirePackage",
+      "type": "ModelPackage.Retired",
+      "required_fields": ["version"]
+    },
+    {
+      "id": "model_change.validated",
+      "name": "Model change validated",
+      "entity": "ModelChange",
+      "command": "ValidateChange",
+      "type": "ModelChange.Validated",
+      "required_fields": ["author"]
+    },
+    {
+      "id": "model_change.applied",
+      "name": "Model change applied",
+      "entity": "ModelChange",
+      "command": "ApplyChange",
+      "type": "ModelChange.Applied",
+      "required_fields": ["author"]
+    },
+    {
+      "id": "model_change.rolled_back",
+      "name": "Model change rolled back",
+      "entity": "ModelChange",
+      "command": "RollbackChange",
+      "type": "ModelChange.RolledBack",
+      "required_fields": ["author"]
+    },
+    {
+      "id": "execution.authorized",
+      "name": "Execution authorized",
+      "entity": "Execution",
+      "command": "AuthorizeExecution",
+      "type": "Execution.Authorized",
+      "required_fields": ["command"]
+    },
+    {
+      "id": "execution.completed",
+      "name": "Execution completed",
+      "entity": "Execution",
+      "command": "CompleteExecution",
+      "type": "Execution.Completed",
+      "required_fields": ["evidence"]
+    },
+    {
+      "id": "execution.failed",
+      "name": "Execution failed",
+      "entity": "Execution",
+      "command": "FailExecution",
+      "type": "Execution.Failed",
+      "required_fields": ["evidence"]
+    },
+    {
+      "id": "capability.bound",
+      "name": "Capability bound",
+      "entity": "Capability",
+      "command": "BindCapability",
+      "type": "Capability.Bound",
+      "required_fields": ["name"]
+    },
+    {
+      "id": "capability.retired",
+      "name": "Capability retired",
+      "entity": "Capability",
+      "command": "RetireCapability",
+      "type": "Capability.Retired",
+      "required_fields": ["name"]
+    },
+    {
+      "id": "evidence.archived",
+      "name": "Evidence archived",
+      "entity": "EvidenceRecord",
+      "command": "ArchiveEvidence",
+      "type": "EvidenceRecord.Archived",
+      "required_fields": ["digest"]
+    },
+    {
+      "id": "verification.passed",
+      "name": "Verification passed",
+      "entity": "VerificationRun",
+      "command": "PassVerification",
+      "type": "VerificationRun.Passed",
+      "required_fields": ["result"]
+    },
+    {
+      "id": "verification.failed",
+      "name": "Verification failed",
+      "entity": "VerificationRun",
+      "command": "FailVerification",
+      "type": "VerificationRun.Failed",
+      "required_fields": ["result"]
+    }
+  ],
+  "activities": [
+    {
+      "id": "self_verification",
+      "name": "Verify EOI with EOI",
+      "goal": "semantic_closure",
+      "capability": "eoi.verify",
+      "tasks": [
+        { "id": "compile_self", "name": "Compile the self model", "capability": "eoi.compile" },
+        { "id": "run_invariants", "name": "Run invariant checks", "capability": "eoi.verify", "depends_on": ["compile_self"] }
+      ]
+    }
+  ],
+  "orchestrations": [
+    {
+      "id": "self_verification_loop",
+      "name": "Self verification loop",
+      "goal": "semantic_closure",
+      "mode": "sequential",
+      "activities": ["self_verification"]
+    }
+  ],
+  "data_contracts": [
+    {
+      "id": "model_package.v1",
+      "name": "Model package",
+      "system_of_record": "core",
+      "classification": "internal",
+      "fields": [
+        { "name": "name", "type": "string", "classification": "internal", "required": true },
+        { "name": "version", "type": "string", "classification": "internal", "required": true },
+        { "name": "digest", "type": "string", "classification": "internal", "required": true }
+      ]
+    }
+  ],
+  "agents": [
+    {
+      "id": "self_verifier",
+      "name": "Self verifier",
+      "model": "deterministic",
+      "tools": ["eoi.verify", "eoi.compile"],
+      "max_steps": 10,
+      "budget_cents": 0,
+      "risk": "R1"
+    }
+  ],
+  "workspaces": [
+    {
+      "id": "self_model_workspace",
+      "name": "Self model",
+      "kind": "model_studio",
+      "entity": "ModelPackage",
+      "roles": ["architect"],
+      "fields": ["name", "version", "digest", "state"],
+      "actions": [
+        { "name": "CompilePackage", "permission": "eoi.model.compile" },
+        { "name": "PublishPackage", "permission": "eoi.model.publish" },
+        { "name": "RetirePackage", "permission": "eoi.model.retire" }
+      ],
+      "sections": [
+        { "id": "list", "title": "Packages", "type": "list", "fields": ["name", "version", "digest", "state"] },
+        { "id": "detail", "title": "Package", "type": "detail", "fields": ["name", "version", "digest", "state"] },
+        { "id": "form", "title": "Edit", "type": "form", "fields": ["name", "version", "digest"] },
+        { "id": "timeline", "title": "Compilation timeline", "type": "timeline" },
+        { "id": "actions", "title": "Actions", "type": "actions", "actions": ["CompilePackage", "PublishPackage", "RetirePackage"] }
+      ]
+    },
+    {
+      "id": "self_execution_workspace",
+      "name": "Self execution",
+      "kind": "operations",
+      "entity": "Execution",
+      "roles": ["operator"],
+      "fields": ["command", "evidence", "state"],
+      "actions": [
+        { "name": "AuthorizeExecution", "permission": "eoi.execution.authorize" },
+        { "name": "CompleteExecution", "permission": "eoi.execution.complete" },
+        { "name": "FailExecution", "permission": "eoi.execution.fail" }
+      ],
+      "sections": [
+        { "id": "list", "title": "Executions", "type": "list", "fields": ["command", "evidence", "state"] },
+        { "id": "detail", "title": "Execution", "type": "detail", "fields": ["command", "evidence", "state"] },
+        { "id": "timeline", "title": "Evidence timeline", "type": "timeline" },
+        { "id": "actions", "title": "Actions", "type": "actions", "actions": ["AuthorizeExecution", "CompleteExecution", "FailExecution"] }
+      ]
+    },
+    {
+      "id": "self_evolution_workspace",
+      "name": "Self evolution",
+      "kind": "governance",
+      "entity": "ModelChange",
+      "roles": ["architect"],
+      "fields": ["rationale", "author", "state"],
+      "actions": [
+        { "name": "ValidateChange", "permission": "eoi.change.validate" },
+        { "name": "ApplyChange", "permission": "eoi.change.apply" },
+        { "name": "RollbackChange", "permission": "eoi.change.rollback" }
+      ],
+      "sections": [
+        { "id": "list", "title": "Changes", "type": "list", "fields": ["rationale", "author", "state"] },
+        { "id": "detail", "title": "Change", "type": "detail", "fields": ["rationale", "author", "state"] },
+        { "id": "actions", "title": "Actions", "type": "actions", "actions": ["ValidateChange", "ApplyChange", "RollbackChange"] }
+      ]
+    },
+    {
+      "id": "self_capability_workspace",
+      "name": "Self capability",
+      "kind": "governance",
+      "entity": "Capability",
+      "roles": ["architect"],
+      "fields": ["name", "state"],
+      "actions": [
+        { "name": "BindCapability", "permission": "eoi.capability.bind" },
+        { "name": "RetireCapability", "permission": "eoi.capability.retire" }
+      ],
+      "sections": [
+        { "id": "list", "title": "Capabilities", "type": "list", "fields": ["name", "state"] },
+        { "id": "detail", "title": "Capability", "type": "detail", "fields": ["name", "state"] },
+        { "id": "actions", "title": "Actions", "type": "actions", "actions": ["BindCapability", "RetireCapability"] }
+      ]
+    },
+    {
+      "id": "self_evidence_workspace",
+      "name": "Self evidence",
+      "kind": "operations",
+      "entity": "EvidenceRecord",
+      "roles": ["operator"],
+      "fields": ["kind", "digest", "state"],
+      "actions": [
+        { "name": "ArchiveEvidence", "permission": "eoi.evidence.archive" }
+      ],
+      "sections": [
+        { "id": "list", "title": "Evidence", "type": "list", "fields": ["kind", "digest", "state"] },
+        { "id": "detail", "title": "Evidence record", "type": "detail", "fields": ["kind", "digest", "state"] },
+        { "id": "timeline", "title": "Evidence timeline", "type": "timeline" },
+        { "id": "actions", "title": "Actions", "type": "actions", "actions": ["ArchiveEvidence"] }
+      ]
+    },
+    {
+      "id": "self_verification_workspace",
+      "name": "Self verification",
+      "kind": "model_studio",
+      "entity": "VerificationRun",
+      "roles": ["architect"],
+      "fields": ["scope", "result", "state"],
+      "actions": [
+        { "name": "PassVerification", "permission": "eoi.verify.pass" },
+        { "name": "FailVerification", "permission": "eoi.verify.fail" }
+      ],
+      "sections": [
+        { "id": "list", "title": "Verification runs", "type": "list", "fields": ["scope", "result", "state"] },
+        { "id": "detail", "title": "Verification run", "type": "detail", "fields": ["scope", "result", "state"] },
+        { "id": "form", "title": "Record", "type": "form", "fields": ["scope", "result"] },
+        { "id": "timeline", "title": "Verification timeline", "type": "timeline" },
+        { "id": "actions", "title": "Actions", "type": "actions", "actions": ["PassVerification", "FailVerification"] }
+      ]
+    }
+  ],
+  "requires": ["core.model@1.0.0", "core.runtime@1.0.0", "core.semantics@1.0.0", "core.verify@1.0.0"],
+  "eom": null
+}

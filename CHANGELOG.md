@@ -17,9 +17,24 @@ All notable changes to EOI Core are documented here. The format follows Keep a C
 - Bilingual operator console with English as the default and Chinese switching.
 - GitHub CI for formatting, vet, tests, build and documentation presence.
 - Contribution, security, code-of-conduct and issue/PR templates.
+- Formal axiom and semantics specifications: `spec/axioms.md` and
+  `spec/semantics.md`.
+- Reference interpreter `internal/semantics` with lifecycle, rule-rejection
+  and differential tests against the in-memory runtime.
+- Model-space generator `internal/generator` with primitive coverage and
+  illegal-model mutations.
+- Invariant checker `internal/verify` and `eoi-core verify`, including
+  `-all` and evolution compatibility checks.
+- Self-model `spec/self-model.json` and `spec/self-model.md`; EOI compiles,
+  verifies and projects itself.
+- Universal projection renderer `internal/projection` and `eoi-core project`.
+- Model generation CLI `eoi-core generate`.
 
 ### Changed
 
+- Runtime command execution now evaluates model rules through
+  `ExecuteWithContext`, with canonical `self`, `command`, `actor`, `tenant`,
+  `now` and `risk` roots and caller-supplied context merging.
 - Chinese comments and demo data translated to English.
 - Demo workspaces, entity labels and operator messages aligned with the English default.
 - UI strings routed through `internal/ui/i18n.js` and the `t()` helper.

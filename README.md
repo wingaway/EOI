@@ -51,6 +51,28 @@ Security, governance, audit and data consistency cross all layers. They are not 
 
 All three share one type system, one rule language (ERL/1.0) and one set of lifecycle and permission semantics.
 
+## Formal core
+
+EOI treats an enterprise as an executable formal system, not a catalogue of vertical features. The current core makes that claim falsifiable:
+
+- **Three axioms**: representation completeness, execution determinism, change accountability.
+- **Five closures**: ontology, semantics, governance, evolution and self-reference.
+- **A reference interpreter** independent of PostgreSQL and HTTP, plus differential tests against the production runtime.
+- **A model-space generator** that emits valid enterprise models and a mutation suite that proves illegal models are rejected.
+- **`eoi-core verify`**, which checks compiler-level invariants plus authority, event, goal, workspace and self-model completeness.
+- **A universal projection renderer** that turns any valid model into role-scoped list, detail, form, metric, timeline and action surfaces.
+- **A self-model** (`spec/self-model.json`) that EOI compiles, verifies and projects with its own tools.
+
+Read the formal contract in [spec/axioms.md](spec/axioms.md), [spec/semantics.md](spec/semantics.md) and [spec/self-model.md](spec/self-model.md).
+
+```bash
+go run ./cmd/eoi-core verify -all
+go run ./cmd/eoi-core generate -entities 5 -seed 7 -out artifacts/generated-model.json
+go run ./cmd/eoi-core project -pack spec/self-model.json -role architect -out artifacts/self-projection.html
+```
+
+The projection is a model-generated surface, not a hand-written industry console. It does not fabricate data; execution still requires a Grant and the deterministic runtime.
+
 ## What is implemented
 
 - **PostgreSQL 17 persistence** with row-level security across tenant data, model packages, entities, events, grants, audit chain, providers and roles.
@@ -131,7 +153,7 @@ api/                 HTTP/OpenAPI contracts
 deploy/              systemd, nginx, PostgreSQL, OIDC, observability
 domainpacks/         industry model packages
 scripts/             verification, E2E and operations scripts
-spec/                model and protocol specifications
+spec/                formal axioms, semantics, self-model and protocol specifications
 docs/en/             English design series
 docs/zh/             Chinese design series and status reports
 ```
@@ -142,6 +164,10 @@ Key modules:
 |---|---|
 | `internal/kernel` | Model types, envelope, validation |
 | `internal/model` | Compiler, release and compatibility |
+| `internal/semantics` | Reference interpreter and differential contract |
+| `internal/generator` | Model-space generator and illegal-model mutations |
+| `internal/verify` | Axiom-driven invariant checks and reports |
+| `internal/projection` | Universal role-scoped surface renderer |
 | `internal/pg` | PostgreSQL persistence, RLS, migrations |
 | `internal/api` | HTTP API and handler wiring |
 | `internal/eep` | Execution protocol and grants |

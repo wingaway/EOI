@@ -14,6 +14,7 @@ var (
 	ErrNotFound   = errors.New("not found")
 	ErrTransition = errors.New("invalid transition")
 	ErrValidation = errors.New("validation failed")
+	ErrRule       = errors.New("rule rejected")
 )
 
 type Actor struct {
@@ -109,6 +110,14 @@ func (e *Engine) Create(tenantID, typeName, id string, attrs map[string]any) (*I
 }
 
 func (e *Engine) Execute(tenantID, typeName, id, command string, actor Actor) (*Instance, Event, error) {
+	return e.ExecuteWithContext(tenantID, typeName, id, command, actor, nil)
+}
+
+// ExecuteWithContext is the deterministic execution path used by callers that
+// already have an authorization context (grant, risk, actor roles, tenant
+// attributes). The context is merged over the interpreter's canonical roots so
+// model rules see one stable shape across runtimes.
+func (e *Engine) ExecuteWithContext(tenantID, typeName, id, command string, actor Actor, supplied map[string]any) (*Instance, Event, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	key := instanceKey(tenantID, typeName, id)
@@ -134,6 +143,10 @@ func (e *Engine) Execute(tenantID, typeName, id, command string, actor Actor) (*
 	if !allowed {
 		return nil, Event{}, fmt.Errorf("%w: %s cannot run from %s", ErrTransition, command, inst.State)
 	}
+	ruleCtx := runtimeRuleContext(inst, cmd, actor, supplied)
+	if err := c.Package.EvaluateRuntimeRules(typeName, command, ruleCtx); err != nil {
+		return nil, Event{}, fmt.Errorf("%w: %w", ErrRule, err)
+	}
 	from := inst.State
 	inst.State = cmd.To
 	ev := Event{
@@ -143,6 +156,31 @@ func (e *Engine) Execute(tenantID, typeName, id, command string, actor Actor) (*
 	}
 	e.events = append(e.events, ev)
 	return cloneInstance(inst), ev, nil
+}
+
+func runtimeRuleContext(inst *Instance, cmd kernel.Command, actor Actor, supplied map[string]any) map[string]any {
+	self := cloneMap(inst.Attributes)
+	self["state"] = inst.State
+	ctx := map[string]any{
+		"self":    self,
+		"command": map[string]any{"name": cmd.Name, "from": inst.State, "to": cmd.To, "risk": cmd.Risk},
+		"actor":   map[string]any{"id": actor.ID, "kind": actor.Kind},
+		"tenant":  map[string]any{"id": inst.TenantID},
+		"now":     time.Now().UTC().Format(time.RFC3339),
+		"risk":    cmd.Risk,
+	}
+	for key, value := range supplied {
+		if key == "self" {
+			if extra, ok := value.(map[string]any); ok {
+				for k, v := range extra {
+					self[k] = v
+				}
+				continue
+			}
+		}
+		ctx[key] = value
+	}
+	return ctx
 }
 
 func (e *Engine) Get(tenantID, typeName, id string) (*Instance, error) {
