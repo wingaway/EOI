@@ -1,0 +1,61 @@
+{
+  "description": "Manufacturing proof: release, start, complete, hold, and a rejected transition from held.",
+  "steps": [
+    {
+      "op": "create",
+      "entity": "WorkOrder",
+      "id": "w1",
+      "attributes": {"product_id": "p1", "quantity": 10, "due_at": "2026-12-02", "line_id": "l1"},
+      "expect": {"state": "planned"}
+    },
+    {
+      "op": "execute",
+      "entity": "WorkOrder",
+      "id": "w1",
+      "command": "ReleaseWorkOrder",
+      "expect": {"state": "released"}
+    },
+    {
+      "op": "execute",
+      "entity": "WorkOrder",
+      "id": "w1",
+      "command": "StartWorkOrder",
+      "expect": {"state": "in_progress"}
+    },
+    {
+      "op": "execute",
+      "entity": "WorkOrder",
+      "id": "w1",
+      "command": "CompleteWorkOrder",
+      "expect": {"state": "completed"}
+    },
+    {
+      "op": "create",
+      "entity": "WorkOrder",
+      "id": "w2",
+      "attributes": {"product_id": "p2", "quantity": 5, "due_at": "2026-12-03", "line_id": "l1"},
+      "expect": {"state": "planned"}
+    },
+    {
+      "op": "execute",
+      "entity": "WorkOrder",
+      "id": "w2",
+      "command": "ReleaseWorkOrder",
+      "expect": {"state": "released"}
+    },
+    {
+      "op": "execute",
+      "entity": "WorkOrder",
+      "id": "w2",
+      "command": "HoldWorkOrder",
+      "expect": {"state": "on_hold"}
+    },
+    {
+      "op": "execute",
+      "entity": "WorkOrder",
+      "id": "w2",
+      "command": "StartWorkOrder",
+      "expect": {"error": "invalid_transition"}
+    }
+  ]
+}

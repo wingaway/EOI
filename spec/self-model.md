@@ -119,9 +119,14 @@ go test ./internal/model -run SelfModel -count=1 -v
 go run ./cmd/eoi-core verify -pack spec/self-model.json
 go run ./cmd/eoi-core verify -pack spec/self-model.json \
   -script spec/self-model.script.json -strict -witness artifacts/self-proof.json
+go run ./cmd/eoi-core evolve -pack spec/self-model.json \
+  -changeset spec/self-model.change.json -script spec/self-model.script.json -strict \
+  -out artifacts/self-model.change.proof.json
 ```
 
 `verify` 对自指模型返回零个 error、零个 warning：命令都有权限与能力，14 个命令都有事件契约，6 个实体都有投影，目标引用的度量都已声明。
+
+`spec/self-model.change.json` 是一次真正的自指变更：它给 `ModelPackage` 增加可选字段 `proof_digest`，把版本推到 1.1.0。`evolve` 必须先编译、通过 `spec/self-model.script.json` 的严格证明、通过演化兼容性检查，并把证明摘要绑定到编译摘要，才允许产出发布候选。`internal/verify` 的 bootstrap 测试随后用自指模型自己的投影执行器完成 `ValidateChange → ApplyChange（审批）→ RollbackChange（审批）` 与 `CompilePackage → PublishPackage（审批）→ RetirePackage`，证明发布与回滚都走同一套治理边界。
 
 脚本 `spec/self-model.script.json` 创建一个 `ModelPackage`，依次执行 `CompilePackage` 与 `PublishPackage`，并断言终态为 `compiled` / `published`。证明器同时运行：
 
@@ -140,7 +145,7 @@ go run ./cmd/eoi-core verify -pack spec/self-model.json \
 1. **没有 EOM**：`eom` 为 `null`。自指模型目前只覆盖包、变更、执行、能力、证据与验证，不覆盖完整的企业本体映射。生成器也不会伪造一个不自洽的 EOM。
 2. **事件契约是执行路径的一部分，但不是生产事件总线验收**：三条执行路径都会拒绝缺失字段/证据；真实事件投递、重放与归档仍由 PG/审计层验收。
 3. **规则覆盖仍然有限**：事件、权限与工作空间已经声明，但变更审批、执行授权、证据保留等治理规则大多仍在治理层，尚未全部进入模型。
-4. **自指不等于自举**：模型能描述自己的编译与验证，不代表它能自动生成自己的下一个版本。自举需要变更集、审批与迁移，属于演化闭包，不属于自指闭包。
+4. **自举不是自动生成下一个版本**：`spec/self-model.change.json` 已经让自指模型用自己的变更集、证明、审批与回滚走完一次受治理演进；但它仍由人编写变更意图，不能自动发明下一个模型。自举闭合的是“变更如何被自己治理”，不是“变更如何被自己发明”。
 5. **投影执行是绑定级的，不是浏览器内运行时**：HTML 携带与 CLI 相同的 `CommandBinding`，但浏览器不直接执行状态转移；受治理执行通过 `eoi-core project -execute` 进入确定性 runtime。
 
 这些限制不应被隐藏。一个形式系统的诚实之处，不在于它声称自己闭合，而在于它能精确指出自己尚未闭合的位置。

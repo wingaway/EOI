@@ -50,8 +50,12 @@ jobs:
         run: go run ./cmd/eoi-core migrate -dsn "$EOI_TEST_DSN"
       - name: Test
         run: go test ./... -count=1
-      - name: Prove the self-model
-        run: go run ./cmd/eoi-core verify -pack spec/self-model.json -script spec/self-model.script.json -strict
+      - name: Prove all shipped models
+        run: go run ./cmd/eoi-core verify -all -strict
+      - name: Prove the self-model with witnesses
+        run: go run ./cmd/eoi-core verify -pack spec/self-model.json -script spec/self-model.script.json -strict -witness artifacts/self-proof.json
+      - name: Prove the self-model change set
+        run: go run ./cmd/eoi-core evolve -pack spec/self-model.json -changeset spec/self-model.change.json -script spec/self-model.script.json -strict -out artifacts/self-model.change.proof.json
       - name: Build
         run: go build -o bin/eoi-core ./cmd/eoi-core
 

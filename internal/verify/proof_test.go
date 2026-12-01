@@ -40,8 +40,8 @@ func TestProveRunsScriptAgainstBothInterpreters(t *testing.T) {
 	if statuses["I7.script-determinism"] != Passed || statuses["I8.trace-equivalence"] != Passed {
 		t.Fatalf("script invariants = %+v", statuses)
 	}
-	if statuses["I3.event-contract"] != Warned {
-		t.Fatalf("warning invariant = %s, want warn", statuses["I3.event-contract"])
+	if statuses["I3.event-contract"] != Passed {
+		t.Fatalf("event-contract invariant = %s, want pass (sales_order is strictly closed)", statuses["I3.event-contract"])
 	}
 }
 

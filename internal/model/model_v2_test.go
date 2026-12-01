@@ -75,10 +75,16 @@ func TestCompileEvolutionMarksIncompatibleStage(t *testing.T) {
 	next := clonePack(t, base)
 	next.Version = "1.1.0"
 	for i := range next.Entities {
-		if next.Entities[i].Name == "Customer" {
-			next.Entities = append(next.Entities[:i], next.Entities[i+1:]...)
-			break
+		if next.Entities[i].Name != "SalesOrder" {
+			continue
 		}
+		for j := range next.Entities[i].Attributes {
+			if next.Entities[i].Attributes[j].Name == "customer_id" {
+				next.Entities[i].Attributes[j].Type = "string"
+				break
+			}
+		}
+		break
 	}
 	report, err := CompileEvolution(base, next)
 	if err == nil {

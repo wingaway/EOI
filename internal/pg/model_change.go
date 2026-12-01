@@ -13,6 +13,7 @@ import (
 	"eoi/internal/model"
 	"eoi/internal/operating"
 	"eoi/internal/runtime"
+	"eoi/internal/verify"
 )
 
 func (s *Service) DecideModelChangeProposal(ctx context.Context, tenantID, proposalID, decision, actor string, details map[string]any) (*operating.ModelChangeProposal, error) {
@@ -107,6 +108,24 @@ func (s *Service) ApplyModelChangeProposal(ctx context.Context, tenantID, propos
 			}
 			changeSet = &parsed
 		}
+		var proof *verify.ProofReport
+		if raw, ok := patch["proof"]; ok {
+			encoded, err := json.Marshal(raw)
+			if err != nil {
+				return fmt.Errorf("%w: proof is invalid: %v", operating.ErrInvalid, err)
+			}
+			var parsed verify.ProofReport
+			if err := json.Unmarshal(encoded, &parsed); err != nil {
+				return fmt.Errorf("%w: proof is invalid: %v", operating.ErrInvalid, err)
+			}
+			proof = &parsed
+		}
+		if changeSet != nil && proof == nil {
+			return fmt.Errorf("%w: a change_set requires its proof report", operating.ErrInvalid)
+		}
+		if changeSet == nil && proof != nil {
+			return fmt.Errorf("%w: a proof report is only valid with a change_set", operating.ErrInvalid)
+		}
 		newTarget := currentTarget
 		if changeSet == nil {
 			if raw, ok := patch["target"]; ok {
@@ -136,11 +155,15 @@ func (s *Service) ApplyModelChangeProposal(ctx context.Context, tenantID, propos
 		if changeSet != nil {
 			merged["change_set_id"] = changeSet.ID
 			merged["change_set"] = changeSet
+			if proof != nil {
+				merged["proof_digest"] = proof.Digest
+				merged["proof_strict"] = proof.Strict
+			}
 		}
 		// A change to the enterprise's target or model is a change to its
 		// operating model, so it must leave a real release artifact rather than
 		// only an objective edit.
-		releaseVersion, err := s.deriveModelReleaseTx(ctx, tx, tenantID, p.ID, p.Metric, newTarget, changeSet, actor)
+		releaseVersion, err := s.deriveModelReleaseTx(ctx, tx, tenantID, p.ID, p.Metric, newTarget, changeSet, proof, actor)
 		if err != nil {
 			return err
 		}

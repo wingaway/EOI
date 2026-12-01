@@ -1,0 +1,47 @@
+{
+  "description": "Retail proof: approve, order, receive, and reject ordering before approval.",
+  "steps": [
+    {
+      "op": "create",
+      "entity": "Replenishment",
+      "id": "r1",
+      "attributes": {"store_id": "s1", "sku": "sku-1", "quantity": 20, "supplier_id": "sup-1"},
+      "expect": {"state": "suggested"}
+    },
+    {
+      "op": "execute",
+      "entity": "Replenishment",
+      "id": "r1",
+      "command": "ApproveReplenishment",
+      "expect": {"state": "approved"}
+    },
+    {
+      "op": "execute",
+      "entity": "Replenishment",
+      "id": "r1",
+      "command": "OrderReplenishment",
+      "expect": {"state": "ordered"}
+    },
+    {
+      "op": "execute",
+      "entity": "Replenishment",
+      "id": "r1",
+      "command": "ReceiveReplenishment",
+      "expect": {"state": "received"}
+    },
+    {
+      "op": "create",
+      "entity": "Replenishment",
+      "id": "r2",
+      "attributes": {"store_id": "s1", "sku": "sku-2", "quantity": 5, "supplier_id": "sup-2"},
+      "expect": {"state": "suggested"}
+    },
+    {
+      "op": "execute",
+      "entity": "Replenishment",
+      "id": "r2",
+      "command": "OrderReplenishment",
+      "expect": {"error": "invalid_transition"}
+    }
+  ]
+}

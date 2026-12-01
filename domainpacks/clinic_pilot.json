@@ -2,6 +2,7 @@
   "id": "clinic_pilot",
   "version": "1.0.0",
   "description": "Clinic pilot: read real read-only PostgreSQL visits, promote to model entities, approve and execute a follow-up.",
+  "requires": ["core.model@1.0.0"],
   "entities": [
     {
       "name": "ClinicVisit",
@@ -39,7 +40,10 @@
     {"id": "visit_amount_non_negative", "name": "Visit amount must be non-negative", "kind": "constraint", "entity": "ClinicVisit", "expression": "self.amount >= 0", "effect": "require", "message": "visit amount must be non-negative"}
   ],
   "events": [
-    {"id": "clinic.visit.confirmed", "name": "Visit confirmed", "entity": "ClinicVisit", "command": "ConfirmVisit", "type": "ClinicVisit.Confirmed", "required_fields": ["patient_id"]}
+    {"id": "clinic.visit.confirmed", "name": "Visit confirmed", "entity": "ClinicVisit", "command": "ConfirmVisit", "type": "ClinicVisit.Confirmed", "required_fields": ["patient_id"]},
+    {"id": "clinic.visit.completed", "name": "Visit completed", "entity": "ClinicVisit", "command": "CompleteVisit", "type": "ClinicVisit.Completed", "required_fields": ["patient_id"]},
+    {"id": "clinic.visit.no_show", "name": "Visit no-show recorded", "entity": "ClinicVisit", "command": "MarkNoShow", "type": "ClinicVisit.NoShow", "required_fields": ["patient_id"]},
+    {"id": "clinic.visit.follow_up", "name": "Follow-up scheduled", "entity": "ClinicVisit", "command": "ScheduleFollowUp", "type": "ClinicVisit.FollowUpScheduled", "required_fields": ["patient_id"]}
   ],
   "activities": [
     {"id": "visit_flow", "name": "Visit Execution", "goal": "visit_completion_goal", "capability": "clinic.visit", "tasks": [
@@ -88,6 +92,7 @@
       "actions": [
         {"name": "ConfirmVisit", "permission": "clinic.confirm"},
         {"name": "CompleteVisit", "permission": "clinic.complete"},
+        {"name": "MarkNoShow", "permission": "clinic.mark_no_show"},
         {"name": "ScheduleFollowUp", "permission": "clinic.followup"}
       ],
       "sections": [

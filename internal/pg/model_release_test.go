@@ -4,12 +4,16 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"eoi/internal/kernel"
+	"eoi/internal/model"
+	"eoi/internal/verify"
 )
 
 // TestModelChangeDerivesRelease proves that approving and applying a target
@@ -127,5 +131,123 @@ func TestModelChangeDerivesRelease(t *testing.T) {
 	}
 	if pinned != releaseVersion {
 		t.Fatalf("instance still pinned to %s", pinned)
+	}
+}
+
+// TestModelChangeSetRequiresBoundProof proves the release transaction, not just
+// the CLI, enforces the proof gate: a typed change set without a strict proof
+// is rejected before it can write a model package, and the same change with a
+// digest-bound proof derives a release.
+func TestModelChangeSetRequiresBoundProof(t *testing.T) {
+	t.Setenv("EOI_MODEL_SIGNING_KEY", "model-release-test-key")
+	t.Setenv("EOI_MODEL_KEY_ID", "model-release-test-key-1")
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	pool, err := pgxpool.New(ctx, testDSN(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	svc := New(pool)
+	tenant := fmt.Sprintf("modelproof_%d", time.Now().UnixNano())
+	if err := svc.EnsureTenant(ctx, tenant, "model proof"); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = svc.ResetTenant(context.Background(), tenant) }()
+
+	loaded, err := model.Load(filepath.Join("..", "..", "domainpacks", "sales_order.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := json.Marshal(loaded.Package)
+	if _, err := pool.Exec(ctx, `INSERT INTO eoi_core.model_package
+		(tenant_id, version, digest, package_json, status, release_status)
+		VALUES ($1,'1.0.0','seed-digest',$2::jsonb,'active','active')`, tenant, raw); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO eoi_core.operating_objective
+		(tenant_id, objective_id, name, owner, metric, target, status, model_version)
+		VALUES ($1,'obj-proof','Grow revenue','sales','revenue',100000,'active','1.0.0')`, tenant); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO eoi_core.model_change_proposal
+		(tenant_id, proposal_id, objective_id, goal_id, metric_id, actual, target, variance,
+		 status, recommendation, decision, decided_by, decided_at)
+		VALUES ($1,'prop-proof','obj-proof','grow_revenue','revenue',120000,100000,20000,
+		 'approved','review_target','approved','tester',now())`, tenant); err != nil {
+		t.Fatal(err)
+	}
+
+	changes := model.ChangeSet{
+		ID:            "sales-order-note-pg",
+		Rationale:     "record an optional operator note",
+		Author:        "test",
+		TargetVersion: "1.1.0",
+		Changes: []model.ChangeOp{{
+			Op:    "add",
+			Path:  "/entities/1/attributes/-",
+			Value: json.RawMessage(`{"name":"note","type":"string","required":false}`),
+		}},
+	}
+	if _, err := svc.ApplyModelChangeProposal(ctx, tenant, "prop-proof", "tester", map[string]any{"change_set": changes}); err == nil || !strings.Contains(err.Error(), "requires its proof report") {
+		t.Fatalf("change set without proof error = %v, want proof-required rejection", err)
+	}
+	var drafted int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM eoi_core.model_package
+		WHERE tenant_id=$1 AND version='1.1.0'`, tenant).Scan(&drafted); err != nil {
+		t.Fatal(err)
+	}
+	if drafted != 0 {
+		t.Fatalf("unproven change wrote %d draft package(s)", drafted)
+	}
+
+	next, err := model.ApplyToPackage(loaded.Package, changes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	script, err := verify.LoadScript(filepath.Join("..", "..", "domainpacks", "proofs", "sales_order.script.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	proof := verify.Prove(next, script, true, nil)
+	if !proof.OK {
+		t.Fatalf("fixture proof failed: %+v", proof.Invariants)
+	}
+	applied, err := svc.ApplyModelChangeProposal(ctx, tenant, "prop-proof", "tester", map[string]any{
+		"change_set": changes,
+		"proof":      proof,
+	})
+	if err != nil {
+		t.Fatalf("apply proven change: %v", err)
+	}
+	releaseVersion, _ := applied.Details["model_release_version"].(string)
+	if releaseVersion != "1.1.0" {
+		t.Fatalf("derived release = %q, want 1.1.0", releaseVersion)
+	}
+	if got, _ := applied.Details["proof_digest"].(string); got != proof.Digest {
+		t.Fatalf("proof digest in details = %q, want %q", got, proof.Digest)
+	}
+	var stored []byte
+	if err := pool.QueryRow(ctx, `SELECT package_json FROM eoi_core.model_package
+		WHERE tenant_id=$1 AND version='1.1.0'`, tenant).Scan(&stored); err != nil {
+		t.Fatal(err)
+	}
+	var derived kernel.Package
+	if err := json.Unmarshal(stored, &derived); err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, entity := range derived.Entities {
+		if entity.Name != "SalesOrder" {
+			continue
+		}
+		for _, attribute := range entity.Attributes {
+			if attribute.Name == "note" && attribute.Type == "string" {
+				found = true
+			}
+		}
+	}
+	if !found {
+		t.Fatal("derived package does not contain the proven change")
 	}
 }

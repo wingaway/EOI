@@ -31,16 +31,21 @@ The formal contract lives outside the narrative series:
 | [Axioms](../spec/axioms.md) | Representation completeness, execution determinism, change accountability, five closures |
 | [Semantics](../spec/semantics.md) | Executable subset, transitions, rules, events, evolution, projection, error taxonomy |
 | [Self-model](../spec/self-model.md) | EOI described, compiled, verified and projected by EOI |
+| [Evolution](../spec/evolution.md) | Strict closure, proof-bound change sets, authority boundary and model-space falsifier |
 | [`self-model.json`](../spec/self-model.json) | Executable self-model package |
 | [`self-model.script.json`](../spec/self-model.script.json) | Proof script executed by the reference interpreter and the in-memory runtime |
+| [`self-model.change.json`](../spec/self-model.change.json) | Self-referential change set proved by `eoi-core evolve` |
 
 Verification entry points:
 
 ```bash
 go run ./cmd/eoi-core verify -list-invariants
-go run ./cmd/eoi-core verify -all
+go run ./cmd/eoi-core verify -all -strict
 go run ./cmd/eoi-core verify -pack spec/self-model.json \
   -script spec/self-model.script.json -strict -witness artifacts/self-proof.json
+go run ./cmd/eoi-core evolve -pack spec/self-model.json \
+  -changeset spec/self-model.change.json -script spec/self-model.script.json -strict \
+  -out artifacts/self-model.change.proof.json
 go run ./cmd/eoi-core project -pack spec/self-model.json -role architect -out artifacts/self-projection.html
 ```
 

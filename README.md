@@ -61,15 +61,18 @@ EOI treats an enterprise as an executable formal system, not a catalogue of vert
 - **Event contracts are enforced in every execution path**: PostgreSQL, the in-memory runtime and the reference interpreter all reject missing required fields or evidence with the same refusal class.
 - **A reference interpreter** independent of PostgreSQL and HTTP, plus differential step/trace tests against the production runtime.
 - **A model-space generator** with chain/ring/star/mesh topologies, simple/guarded lifecycle profiles, valid semantic mutations and a compile-preserving minimizer.
-- **`eoi-core verify` as an executable proof tool**: invariant catalog I1–I8, model scripts, reference/runtime differential, `-strict`, `-waive`, and JSON witnesses.
-- **A universal projection with a governed execution loop**: role-scoped surfaces carry `CommandBinding` descriptors; `eoi-core project -execute` resolves the binding, checks a Grant and runs the deterministic runtime.
-- **A self-model** (`spec/self-model.json` + `spec/self-model.script.json`) that EOI compiles, proves and projects with its own tools.
+- **`eoi-core verify` as an executable proof tool**: invariant catalog I1–I8, per-package proof scripts, reference/runtime differential, `-strict`, `-waive`, and JSON witnesses. Every shipped package has a conventional script, so `verify -all -strict` is the release gate rather than an optional demo.
+- **Proof-bound model evolution**: `eoi-core evolve` applies a JSON-Pointer change set, proves the resulting package, checks evolution compatibility, and binds the proof digest to the compiled digest. A change that compiles but fails its proof is rejected before it can become a release.
+- **A universal projection with a governed execution loop**: role-scoped surfaces carry `CommandBinding` descriptors; `eoi-core project -execute` resolves the binding, checks a bounded Grant and runs the deterministic runtime. `projection.GrantFromEEP` narrows, never widens, a production EEP grant; EEP remains the authority of record.
+- **A self-model** (`spec/self-model.json` + `spec/self-model.script.json` + `spec/self-model.change.json`) that EOI compiles, proves and evolves with its own tools, including approval-gated apply and rollback.
+- **A falsifiable model space**: 24 generated variants pass strict proof; semantic mutants (weakened rule, dropped precondition, dropped event contract, dropped evidence) are rejected by the same proof scripts.
 
-Read the formal contract in [spec/axioms.md](spec/axioms.md), [spec/semantics.md](spec/semantics.md) and [spec/self-model.md](spec/self-model.md).
+Read the formal contract in [spec/axioms.md](spec/axioms.md), [spec/semantics.md](spec/semantics.md), [spec/evolution.md](spec/evolution.md) and [spec/self-model.md](spec/self-model.md).
 
 ```bash
-go run ./cmd/eoi-core verify -all
+go run ./cmd/eoi-core verify -all -strict
 go run ./cmd/eoi-core verify -pack spec/self-model.json -script spec/self-model.script.json -strict -witness artifacts/self-proof.json
+go run ./cmd/eoi-core evolve -pack spec/self-model.json -changeset spec/self-model.change.json -script spec/self-model.script.json -strict -out artifacts/self-model.change.proof.json
 go run ./cmd/eoi-core generate -entities 5 -topology mesh -state-profile guarded -out artifacts/generated-model.json
 go run ./cmd/eoi-core generate -entities 2 -space artifacts/model-space
 go run ./cmd/eoi-core project -pack spec/self-model.json -role architect -out artifacts/self-projection.html
@@ -84,7 +87,7 @@ The projection is a model-generated surface, not a hand-written industry console
 - **PostgreSQL 17 persistence** with row-level security across tenant data, model packages, entities, events, grants, audit chain, providers and roles.
 - **Model compiler** with parsing, type checking, semantic validation, dependency analysis, policy checks, compatibility analysis, tests and immutable packaging.
 - **Executable EOM**: nine enterprise-model checks, per-element provenance/approval and a release gate that blocks unapproved inferred elements.
-- **Typed model evolution**: JSON-Pointer change sets, package diff/impact and a migration plan with review/replay flags.
+- **Typed model evolution**: JSON-Pointer change sets, proof-bound compilation, package diff/impact and a migration plan with review/replay flags; PostgreSQL rejects a change set without a strict proof bound to the derived digest.
 - **Capability strategy**: L1–L4 map, L1–L5 maturity, eight portfolio dimensions, typed gaps, build/buy/partner/retain/retire dispositions and serial/parallel/conditional composition.
 - **Dynamic orchestration**: priority scheduling, capacity, preemption, condition evaluation, bounded retries, dependent blocking and replan/escalation.
 - **AI enterprise design**: multi-entity drafts and a privacy gateway with redaction, budgets and audit events.

@@ -3,7 +3,9 @@ package projection
 import (
 	"errors"
 	"testing"
+	"time"
 
+	"eoi/internal/eep"
 	"eoi/internal/model"
 )
 
@@ -138,5 +140,57 @@ func TestDenyAllIsDefault(t *testing.T) {
 	_, err = executor.Execute(Request{WorkspaceID: "sales_workspace", ID: "o1", Command: "ConfirmOrder", Grant: &Grant{Permissions: []string{"sales_order.confirm"}}})
 	if !errors.Is(err, ErrUnauthorized) {
 		t.Fatalf("error = %v, want unauthorized", err)
+	}
+}
+
+func TestGrantFromEEPIsBoundedAndNeverWidens(t *testing.T) {
+	c := loadSalesOrder(t)
+	executor, err := NewExecutor(c.Package, PermissionAuthorizer{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := eep.Grant{
+		ID: "eep-1", TenantID: "t1", ActorID: "alice", Capability: "sales.confirm",
+		EntityType: "SalesOrder", EntityID: "o1", Permission: "sales_order.confirm",
+		ExpiresAt: time.Now().Add(time.Hour),
+	}
+	grant := GrantFromEEP(base)
+	request := Request{
+		TenantID: "t1", WorkspaceID: "sales_workspace", Entity: "SalesOrder", ID: "o1", Command: "ConfirmOrder",
+		Principal: Principal{ID: "alice", Kind: "human"}, Grant: grant, CreateIfMissing: true,
+		Attributes: map[string]any{"customer_id": "c1", "amount": 10.0},
+	}
+	if _, err := executor.Execute(request); err != nil {
+		t.Fatalf("bounded EEP grant should authorize: %v", err)
+	}
+
+	wrongCapability := GrantFromEEP(base)
+	wrongCapability.Capability = "sales.fulfill"
+	request.Grant = wrongCapability
+	if _, err := executor.Execute(request); !errors.Is(err, ErrUnauthorized) {
+		t.Fatalf("widened capability error = %v, want unauthorized", err)
+	}
+
+	wrongEntity := GrantFromEEP(base)
+	wrongEntity.EntityID = "o2"
+	request.Grant = wrongEntity
+	if _, err := executor.Execute(request); !errors.Is(err, ErrUnauthorized) {
+		t.Fatalf("mismatched entity error = %v, want unauthorized", err)
+	}
+
+	wrongTenant := GrantFromEEP(base)
+	request.Grant = wrongTenant
+	request.TenantID = "t2"
+	if _, err := executor.Execute(request); !errors.Is(err, ErrUnauthorized) {
+		t.Fatalf("mismatched tenant error = %v, want unauthorized", err)
+	}
+	request.TenantID = "t1"
+
+	expired := GrantFromEEP(base)
+	past := time.Now().Add(-time.Minute)
+	expired.ExpiresAt = &past
+	request.Grant = expired
+	if _, err := executor.Execute(request); !errors.Is(err, ErrUnauthorized) {
+		t.Fatalf("expired grant error = %v, want unauthorized", err)
 	}
 }

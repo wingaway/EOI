@@ -2,6 +2,7 @@
   "id": "service_ticket",
   "version": "1.0.0",
   "description": "Domain pack: a generic service-ticket lifecycle used only as a demonstration of the industry-agnostic core.",
+  "requires": ["core.model@1.0.0"],
   "entities": [
     {
       "name": "Asset",
@@ -82,6 +83,14 @@
       ]
     }
   ],
+  "metrics": [
+    {
+      "id": "resolution_hours",
+      "name": "Resolution hours",
+      "unit": "hours",
+      "target": 24
+    }
+  ],
   "goals": [
     {
       "id": "reduce_resolution_time",
@@ -90,6 +99,24 @@
       "capability": "service.resolve",
       "metric": "resolution_hours",
       "target": 24
+    }
+  ],
+  "events": [
+    {
+      "id": "service.ticket.assigned",
+      "name": "Service ticket assigned",
+      "entity": "ServiceTicket",
+      "command": "AssignTicket",
+      "type": "ServiceTicket.Assigned",
+      "required_fields": ["asset_id", "priority"]
+    },
+    {
+      "id": "service.ticket.resolved",
+      "name": "Service ticket resolved",
+      "entity": "ServiceTicket",
+      "command": "ResolveTicket",
+      "type": "ServiceTicket.Resolved",
+      "required_fields": ["asset_id"]
     }
   ],
   "workspaces": [
@@ -111,6 +138,32 @@
           "name": "AssignTicket",
           "permission": "service.assign"
         }
+      ],
+      "sections": [
+        {
+          "id": "dispatch_overview",
+          "title": "Dispatch overview",
+          "type": "metric",
+          "fields": ["asset_id", "priority", "state"]
+        },
+        {
+          "id": "dispatch_list",
+          "title": "Ticket queue",
+          "type": "list",
+          "fields": ["asset_id", "priority", "state"]
+        },
+        {
+          "id": "dispatch_detail",
+          "title": "Ticket detail",
+          "type": "detail",
+          "fields": ["asset_id", "priority", "state"]
+        },
+        {
+          "id": "dispatch_actions",
+          "title": "Actions",
+          "type": "actions",
+          "actions": ["AssignTicket"]
+        }
       ]
     },
     {
@@ -129,6 +182,55 @@
         {
           "name": "ResolveTicket",
           "permission": "service.resolve"
+        }
+      ],
+      "sections": [
+        {
+          "id": "technician_detail",
+          "title": "Assigned ticket",
+          "type": "detail",
+          "fields": ["asset_id", "priority", "state"]
+        },
+        {
+          "id": "technician_form",
+          "title": "Resolution record",
+          "type": "form",
+          "fields": ["asset_id", "priority"]
+        },
+        {
+          "id": "technician_actions",
+          "title": "Actions",
+          "type": "actions",
+          "actions": ["ResolveTicket"]
+        },
+        {
+          "id": "technician_timeline",
+          "title": "Ticket timeline",
+          "type": "timeline",
+          "fields": ["state"]
+        }
+      ]
+    },
+    {
+      "id": "asset-workspace",
+      "name": "Asset Workspace",
+      "kind": "operations",
+      "entity": "Asset",
+      "roles": ["dispatcher", "technician", "admin"],
+      "fields": ["label", "state"],
+      "actions": [],
+      "sections": [
+        {
+          "id": "asset_list",
+          "title": "Assets",
+          "type": "list",
+          "fields": ["label", "state"]
+        },
+        {
+          "id": "asset_detail",
+          "title": "Asset detail",
+          "type": "detail",
+          "fields": ["label", "state"]
         }
       ]
     }

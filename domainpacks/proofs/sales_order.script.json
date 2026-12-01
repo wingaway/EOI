@@ -1,0 +1,40 @@
+{
+  "description": "Sales order proof: confirmation, fulfillment, and a rejected non-positive amount.",
+  "steps": [
+    {
+      "op": "create",
+      "entity": "SalesOrder",
+      "id": "o1",
+      "attributes": {"customer_id": "c1", "amount": 1280},
+      "expect": {"state": "draft"}
+    },
+    {
+      "op": "execute",
+      "entity": "SalesOrder",
+      "id": "o1",
+      "command": "ConfirmOrder",
+      "expect": {"state": "confirmed"}
+    },
+    {
+      "op": "execute",
+      "entity": "SalesOrder",
+      "id": "o1",
+      "command": "FulfillOrder",
+      "expect": {"state": "fulfilled"}
+    },
+    {
+      "op": "create",
+      "entity": "SalesOrder",
+      "id": "o2",
+      "attributes": {"customer_id": "c2", "amount": -1},
+      "expect": {"state": "draft"}
+    },
+    {
+      "op": "execute",
+      "entity": "SalesOrder",
+      "id": "o2",
+      "command": "ConfirmOrder",
+      "expect": {"error": "rule"}
+    }
+  ]
+}

@@ -1,0 +1,61 @@
+{
+  "description": "Clinic visit proof: confirm, complete, follow-up, and a rejected negative amount.",
+  "steps": [
+    {
+      "op": "create",
+      "entity": "ClinicVisit",
+      "id": "v1",
+      "attributes": {
+        "patient_id": "p1",
+        "clinic_id": "c1",
+        "appointment_at": "2026-12-01T09:00:00Z",
+        "treatment": "cleaning",
+        "amount": 120,
+        "source_status": "scheduled"
+      },
+      "expect": {"state": "scheduled"}
+    },
+    {
+      "op": "execute",
+      "entity": "ClinicVisit",
+      "id": "v1",
+      "command": "ConfirmVisit",
+      "expect": {"state": "confirmed"}
+    },
+    {
+      "op": "execute",
+      "entity": "ClinicVisit",
+      "id": "v1",
+      "command": "CompleteVisit",
+      "expect": {"state": "completed"}
+    },
+    {
+      "op": "execute",
+      "entity": "ClinicVisit",
+      "id": "v1",
+      "command": "ScheduleFollowUp",
+      "expect": {"state": "follow_up"}
+    },
+    {
+      "op": "create",
+      "entity": "ClinicVisit",
+      "id": "v2",
+      "attributes": {
+        "patient_id": "p2",
+        "clinic_id": "c1",
+        "appointment_at": "2026-12-01T10:00:00Z",
+        "treatment": "cleaning",
+        "amount": -1,
+        "source_status": "scheduled"
+      },
+      "expect": {"state": "scheduled"}
+    },
+    {
+      "op": "execute",
+      "entity": "ClinicVisit",
+      "id": "v2",
+      "command": "ConfirmVisit",
+      "expect": {"error": "rule"}
+    }
+  ]
+}

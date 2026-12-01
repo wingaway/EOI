@@ -13,6 +13,7 @@ import (
 	"eoi/internal/governance"
 	"eoi/internal/kernel"
 	"eoi/internal/model"
+	"eoi/internal/verify"
 )
 
 // deriveModelReleaseTx turns an approved model change into a real, compiled and
@@ -22,7 +23,7 @@ import (
 //
 // The derived package is a draft: publishing and activation stay separate,
 // auditable steps, and the previous version is recorded for rollback.
-func (s *Service) deriveModelReleaseTx(ctx context.Context, tx pgx.Tx, tenantID string, proposalID, metric string, newTarget float64, changeSet *model.ChangeSet, actor string) (string, error) {
+func (s *Service) deriveModelReleaseTx(ctx context.Context, tx pgx.Tx, tenantID string, proposalID, metric string, newTarget float64, changeSet *model.ChangeSet, proof *verify.ProofReport, actor string) (string, error) {
 	var raw []byte
 	var activeVersion string
 	if err := tx.QueryRow(ctx, `SELECT version, package_json FROM eoi_core.model_package
@@ -48,8 +49,13 @@ func (s *Service) deriveModelReleaseTx(ctx context.Context, tx pgx.Tx, tenantID 
 	if err != nil {
 		return "", err
 	}
+	if changeSet != nil && strings.TrimSpace(changeSet.TargetVersion) != "" && changeSet.TargetVersion != version {
+		return "", fmt.Errorf("change set target version %s does not match derived release %s", changeSet.TargetVersion, version)
+	}
 	pkg.Version = version
-	pkg.Description = strings.TrimSpace(pkg.Description + " | derived from proposal " + proposalID)
+	if changeSet == nil {
+		pkg.Description = strings.TrimSpace(pkg.Description + " | derived from proposal " + proposalID)
+	}
 	if changeSet != nil {
 		applied, err := model.ApplyToPackage(pkg, *changeSet)
 		if err != nil {
@@ -73,6 +79,14 @@ func (s *Service) deriveModelReleaseTx(ctx context.Context, tx pgx.Tx, tenantID 
 	report, err := model.CompileDetailed(pkg)
 	if err != nil {
 		return "", fmt.Errorf("derived model does not compile: %w", err)
+	}
+	if changeSet != nil {
+		if proof == nil {
+			return "", fmt.Errorf("change set %s has no proof report", changeSet.ID)
+		}
+		if err := verify.RequireProof(*proof, pkg, report.Digest); err != nil {
+			return "", fmt.Errorf("derived model is not proven: %w", err)
+		}
 	}
 	diff := model.DiffPackages(basePackage, pkg)
 	migration := model.PlanMigration(basePackage, pkg, diff)

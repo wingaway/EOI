@@ -3,7 +3,9 @@ package projection
 import (
 	"errors"
 	"fmt"
+	"time"
 
+	"eoi/internal/eep"
 	"eoi/internal/kernel"
 	"eoi/internal/model"
 	"eoi/internal/runtime"
@@ -78,13 +80,41 @@ type Principal struct {
 
 // Grant is a bounded authority handed to an execution surface. Empty
 // WorkspaceID or Commands means "not narrowed by this dimension"; Permissions
-// are always required.
+// are always required. The extra capability/entity/expiry fields are an
+// optional narrowing of a production EEP grant; they never widen it.
 type Grant struct {
-	ID          string   `json:"id"`
-	Subject     string   `json:"subject,omitempty"`
-	WorkspaceID string   `json:"workspace_id,omitempty"`
-	Permissions []string `json:"permissions"`
-	Commands    []string `json:"commands,omitempty"`
+	ID          string     `json:"id"`
+	TenantID    string     `json:"tenant_id,omitempty"`
+	Subject     string     `json:"subject,omitempty"`
+	WorkspaceID string     `json:"workspace_id,omitempty"`
+	Permissions []string   `json:"permissions"`
+	Commands    []string   `json:"commands,omitempty"`
+	Capability  string     `json:"capability,omitempty"`
+	EntityType  string     `json:"entity_type,omitempty"`
+	EntityID    string     `json:"entity_id,omitempty"`
+	ExpiresAt   *time.Time `json:"expires_at,omitempty"`
+}
+
+// GrantFromEEP projects a production EEP grant into the narrow view a
+// projection executor needs. EEP remains the authority of record: this adapter
+// only copies the bounded fields, and an empty field stays empty (never a
+// wildcard introduced by the projection layer).
+func GrantFromEEP(g eep.Grant) *Grant {
+	var expires *time.Time
+	if !g.ExpiresAt.IsZero() {
+		value := g.ExpiresAt
+		expires = &value
+	}
+	return &Grant{
+		ID:          g.ID,
+		TenantID:    g.TenantID,
+		Subject:     g.ActorID,
+		Permissions: []string{g.Permission},
+		Capability:  g.Capability,
+		EntityType:  g.EntityType,
+		EntityID:    g.EntityID,
+		ExpiresAt:   expires,
+	}
 }
 
 type Authorizer interface {
@@ -101,6 +131,15 @@ func (PermissionAuthorizer) Authorize(grant *Grant, binding CommandBinding, prin
 	}
 	if grant.Subject != "" && principal.ID != "" && grant.Subject != principal.ID {
 		return fmt.Errorf("%w: grant subject %s does not match %s", ErrUnauthorized, grant.Subject, principal.ID)
+	}
+	if grant.ExpiresAt != nil && !time.Now().Before(*grant.ExpiresAt) {
+		return fmt.Errorf("%w: grant expired at %s", ErrUnauthorized, grant.ExpiresAt.Format(time.RFC3339))
+	}
+	if grant.Capability != "" && grant.Capability != binding.Capability {
+		return fmt.Errorf("%w: grant capability %s does not match %s", ErrUnauthorized, grant.Capability, binding.Capability)
+	}
+	if grant.EntityType != "" && grant.EntityType != binding.Entity {
+		return fmt.Errorf("%w: grant entity %s does not match %s", ErrUnauthorized, grant.EntityType, binding.Entity)
 	}
 	if grant.WorkspaceID != "" && grant.WorkspaceID != binding.WorkspaceID {
 		return fmt.Errorf("%w: grant is scoped to workspace %s", ErrUnauthorized, grant.WorkspaceID)
@@ -187,6 +226,16 @@ func (e *Executor) Execute(req Request) (Result, error) {
 	if req.ID == "" {
 		return Result{}, fmt.Errorf("%w: id is required", ErrInput)
 	}
+	tenant := req.TenantID
+	if tenant == "" {
+		tenant = "projection"
+	}
+	if req.Grant != nil && req.Grant.EntityID != "" && req.Grant.EntityID != req.ID {
+		return Result{}, fmt.Errorf("%w: grant entity id %s does not match %s", ErrUnauthorized, req.Grant.EntityID, req.ID)
+	}
+	if req.Grant != nil && req.Grant.TenantID != "" && req.Grant.TenantID != tenant {
+		return Result{}, fmt.Errorf("%w: grant tenant %s does not match %s", ErrUnauthorized, req.Grant.TenantID, tenant)
+	}
 	if err := e.authorizer.Authorize(req.Grant, binding, req.Principal); err != nil {
 		return Result{}, err
 	}
@@ -197,10 +246,6 @@ func (e *Executor) Execute(req Request) (Result, error) {
 		if req.Approval.WorkspaceID != "" && req.Approval.WorkspaceID != binding.WorkspaceID {
 			return Result{}, fmt.Errorf("%w: approval is scoped to workspace %s", ErrApproval, req.Approval.WorkspaceID)
 		}
-	}
-	tenant := req.TenantID
-	if tenant == "" {
-		tenant = "projection"
 	}
 	if err := e.engine.Load(tenant, e.compiled); err != nil {
 		return Result{}, err

@@ -1,0 +1,33 @@
+{
+  "description": "Maintenance proof: schedule, complete, and reject a second scheduling transition.",
+  "steps": [
+    {
+      "op": "create",
+      "entity": "MaintenanceOrder",
+      "id": "m1",
+      "attributes": {"equipment_id": "e1", "window": "2026-12-01T09:00:00Z"},
+      "expect": {"state": "planned"}
+    },
+    {
+      "op": "execute",
+      "entity": "MaintenanceOrder",
+      "id": "m1",
+      "command": "ScheduleMaintenance",
+      "expect": {"state": "scheduled"}
+    },
+    {
+      "op": "execute",
+      "entity": "MaintenanceOrder",
+      "id": "m1",
+      "command": "CompleteMaintenance",
+      "expect": {"state": "completed"}
+    },
+    {
+      "op": "execute",
+      "entity": "MaintenanceOrder",
+      "id": "m1",
+      "command": "ScheduleMaintenance",
+      "expect": {"error": "invalid_transition"}
+    }
+  ]
+}

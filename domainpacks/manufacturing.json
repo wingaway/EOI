@@ -2,6 +2,7 @@
   "id": "manufacturing",
   "version": "1.0.0",
   "description": "Manufacturing domain pack: work-order release and completion through the same core kernel, with no core code changes.",
+  "requires": ["core.model@1.0.0"],
   "entities": [
     {
       "name": "WorkOrder",
@@ -42,6 +43,12 @@
   "goals": [
     {"id": "mfg_delivery", "name": "Deliver on time", "owner": "plant-owner", "capability": "mfg.produce", "metric": "throughput", "target": 120}
   ],
+  "events": [
+    {"id": "manufacturing.released", "name": "Work order released", "entity": "WorkOrder", "command": "ReleaseWorkOrder", "type": "WorkOrder.Released", "required_fields": ["product_id", "quantity"]},
+    {"id": "manufacturing.started", "name": "Work order started", "entity": "WorkOrder", "command": "StartWorkOrder", "type": "WorkOrder.Started", "required_fields": ["product_id"]},
+    {"id": "manufacturing.completed", "name": "Work order completed", "entity": "WorkOrder", "command": "CompleteWorkOrder", "type": "WorkOrder.Completed", "required_fields": ["product_id"]},
+    {"id": "manufacturing.held", "name": "Work order held", "entity": "WorkOrder", "command": "HoldWorkOrder", "type": "WorkOrder.Held", "required_fields": ["product_id"]}
+  ],
   "policies": [
     {"id": "allow-mfg-actions", "name": "Allow manufacturing actions", "effect": "allow", "roles": ["admin", "operator"], "permissions": ["mfg.release", "mfg.start", "mfg.complete", "mfg.hold"]},
     {"id": "deny-mfg-export", "name": "Deny shop-floor data export", "effect": "deny", "roles": ["operator"], "permissions": ["data.export"]}
@@ -66,6 +73,20 @@
         {"id": "detail", "title": "Detail", "type": "detail", "fields": ["product_id", "quantity", "due_at", "line_id", "state"]},
         {"id": "form", "title": "Form", "type": "form", "fields": ["product_id", "quantity", "due_at", "line_id"]},
         {"id": "actions", "title": "Actions", "type": "actions", "actions": ["ReleaseWorkOrder", "StartWorkOrder", "CompleteWorkOrder", "HoldWorkOrder"]}
+      ]
+    },
+    {
+      "id": "production-line-workspace",
+      "name": "Production line workspace",
+      "kind": "operations",
+      "entity": "ProductionLine",
+      "roles": ["operator", "admin"],
+      "fields": ["name", "capacity_per_hour", "state"],
+      "actions": [],
+      "sections": [
+        {"id": "line_overview", "title": "Production lines", "type": "list", "fields": ["name", "capacity_per_hour", "state"]},
+        {"id": "line_detail", "title": "Line detail", "type": "detail", "fields": ["name", "capacity_per_hour", "state"]},
+        {"id": "line_timeline", "title": "Line state", "type": "timeline", "fields": ["state"]}
       ]
     }
   ],

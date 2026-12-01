@@ -63,19 +63,27 @@ func runVerify(args []string) error {
 	sort.Strings(paths)
 	paths = uniquePaths(paths)
 
-	var script *verify.Script
+	var explicitScript *verify.Script
 	if *scriptPath != "" {
 		loaded, err := verify.LoadScript(*scriptPath)
 		if err != nil {
 			return err
 		}
-		script = loaded
+		explicitScript = loaded
 	}
 	waived := splitList(*waive)
 
 	reports := make([]verify.ProofReport, 0, len(paths))
 	failed := 0
 	for _, path := range paths {
+		script := explicitScript
+		if script == nil {
+			loaded, err := verify.LoadDefaultScript(path)
+			if err != nil {
+				return err
+			}
+			script = loaded
+		}
 		report, err := verify.ProveFile(path, script, *strict, waived)
 		if err != nil && len(report.Findings) == 0 {
 			report.AddFinding("verify.failed", verify.Error, err.Error())

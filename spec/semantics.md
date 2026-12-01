@@ -312,12 +312,13 @@ r = \langle \mathrm{id}, \mathrm{kind}, e, c, \phi, \mathrm{effect}, \mathrm{mes
 1. `go test ./internal/erl ./internal/erlref ./internal/semantics -count=1 -v`
 2. `go test ./internal/generator -count=1 -v`
 3. `go test ./internal/projection -count=1 -v`
-4. `go run ./cmd/eoi-core verify -all`
+4. `go run ./cmd/eoi-core verify -all -strict`
 5. `go run ./cmd/eoi-core verify -pack spec/self-model.json -script spec/self-model.script.json -strict -witness artifacts/self-proof.json`
-6. `go run ./cmd/eoi-core project -pack spec/self-model.json -role architect -out artifacts/self-projection.html`
-7. `go run ./cmd/eoi-core project -pack domainpacks/sales_order.json -workspace sales_workspace -id o1 -execute ConfirmOrder -attrs '{"customer_id":"c1","amount":10}' -grant sales_order.confirm`
+6. `go run ./cmd/eoi-core evolve -pack spec/self-model.json -changeset spec/self-model.change.json -script spec/self-model.script.json -strict`
+7. `go run ./cmd/eoi-core project -pack spec/self-model.json -role architect -out artifacts/self-projection.html`
+8. `go run ./cmd/eoi-core project -pack domainpacks/sales_order.json -workspace sales_workspace -id o1 -execute ConfirmOrder -attrs '{"customer_id":"c1","amount":10}' -grant sales_order.confirm`
 
-第 1 项验证两个独立 ERL 求值器、状态机与差分；第 2 项验证模型空间、变异与最小化；第 3 项验证通用投影与治理执行器；第 4 项验证全部领域包与自指模型；第 5 项验证证明脚本、确定性与参考/runtime 轨迹等价；第 6 项验证自指模型可以被投影为可操作界面；第 7 项验证投影绑定能通过 Grant 进入确定性 runtime。
+第 1 项验证两个独立 ERL 求值器、状态机与差分；第 2 项验证 24 个模型空间变体与语义变异反证；第 3 项验证通用投影、EEP Grant 边界与治理执行器；第 4 项验证全部领域包与自指模型在 `-strict` 下闭合；第 5 项验证证明脚本、确定性与参考/runtime 轨迹等价；第 6 项验证自指变更集的编译、证明、演化兼容与摘要绑定；第 7 项验证自指模型可以被投影为可操作界面；第 8 项验证投影绑定能通过 Grant 进入确定性 runtime。
 
 ## 13. 与公理的对应
 

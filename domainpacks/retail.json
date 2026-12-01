@@ -2,6 +2,7 @@
   "id": "retail",
   "version": "1.0.0",
   "description": "Retail domain pack: replenishment and stockout prevention using the same capability and governance kernel.",
+  "requires": ["core.model@1.0.0"],
   "entities": [
     {
       "name": "Replenishment",
@@ -41,6 +42,11 @@
   "goals": [
     {"id": "retail_availability", "name": "Keep shelves available", "owner": "retail-owner", "capability": "retail.replenish", "metric": "stockout_rate", "target": 2}
   ],
+  "events": [
+    {"id": "retail.approved", "name": "Replenishment approved", "entity": "Replenishment", "command": "ApproveReplenishment", "type": "Replenishment.Approved", "required_fields": ["store_id", "sku", "quantity"]},
+    {"id": "retail.ordered", "name": "Replenishment ordered", "entity": "Replenishment", "command": "OrderReplenishment", "type": "Replenishment.Ordered", "required_fields": ["supplier_id", "quantity"]},
+    {"id": "retail.received", "name": "Replenishment received", "entity": "Replenishment", "command": "ReceiveReplenishment", "type": "Replenishment.Received", "required_fields": ["sku", "quantity"]}
+  ],
   "policies": [
     {"id": "allow-retail-actions", "name": "Allow replenishment actions", "effect": "allow", "roles": ["admin", "store_manager"], "permissions": ["retail.approve", "retail.order", "retail.receive"]},
     {"id": "deny-retail-export", "name": "Deny store data export", "effect": "deny", "roles": ["store_manager"], "permissions": ["data.export"]}
@@ -64,6 +70,19 @@
         {"id": "detail", "title": "Detail", "type": "detail", "fields": ["store_id", "sku", "quantity", "supplier_id", "state"]},
         {"id": "form", "title": "Form", "type": "form", "fields": ["store_id", "sku", "quantity", "supplier_id"]},
         {"id": "actions", "title": "Actions", "type": "actions", "actions": ["ApproveReplenishment", "OrderReplenishment", "ReceiveReplenishment"]}
+      ]
+    },
+    {
+      "id": "store-workspace",
+      "name": "Store workspace",
+      "kind": "operations",
+      "entity": "Store",
+      "roles": ["store_manager", "admin"],
+      "fields": ["name", "region", "state"],
+      "actions": [],
+      "sections": [
+        {"id": "store_list", "title": "Stores", "type": "list", "fields": ["name", "region", "state"]},
+        {"id": "store_detail", "title": "Store detail", "type": "detail", "fields": ["name", "region", "state"]}
       ]
     }
   ],

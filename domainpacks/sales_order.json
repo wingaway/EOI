@@ -2,6 +2,9 @@
   "id": "sales_order",
   "version": "1.0.0",
   "description": "Domain pack: a generic sales-order lifecycle used only as a demonstration of the industry-agnostic core.",
+  "requires": [
+    "core.model@1.0.0"
+  ],
   "entities": [
     {
       "name": "Customer",
@@ -81,6 +84,14 @@
       ]
     }
   ],
+  "metrics": [
+    {
+      "id": "revenue",
+      "name": "Revenue",
+      "unit": "CNY",
+      "target": 100000
+    }
+  ],
   "goals": [
     {
       "id": "grow_revenue",
@@ -110,6 +121,17 @@
       "command": "ConfirmOrder",
       "type": "SalesOrder.Confirmed",
       "required_fields": [
+        "amount"
+      ]
+    },
+    {
+      "id": "sales_order.fulfilled",
+      "name": "Sales order fulfilled",
+      "entity": "SalesOrder",
+      "command": "FulfillOrder",
+      "type": "SalesOrder.Fulfilled",
+      "required_fields": [
+        "customer_id",
         "amount"
       ]
     }
@@ -172,6 +194,44 @@
           "name": "FulfillOrder",
           "permission": "sales_order.fulfill"
         }
+      ],
+      "sections": [
+        {
+          "id": "sales_overview",
+          "title": "Sales overview",
+          "type": "metric",
+          "fields": ["customer_id", "amount", "state"]
+        },
+        {
+          "id": "sales_list",
+          "title": "Sales orders",
+          "type": "list",
+          "fields": ["customer_id", "amount", "state"]
+        },
+        {
+          "id": "sales_detail",
+          "title": "Order detail",
+          "type": "detail",
+          "fields": ["customer_id", "amount", "state"]
+        },
+        {
+          "id": "sales_form",
+          "title": "Order form",
+          "type": "form",
+          "fields": ["customer_id", "amount"]
+        },
+        {
+          "id": "sales_actions",
+          "title": "Actions",
+          "type": "actions",
+          "actions": ["ConfirmOrder", "FulfillOrder"]
+        },
+        {
+          "id": "sales_timeline",
+          "title": "Order timeline",
+          "type": "timeline",
+          "fields": ["state"]
+        }
       ]
     },
     {
@@ -185,7 +245,50 @@
         "amount",
         "state"
       ],
-      "actions": []
+      "actions": [],
+      "sections": [
+        {
+          "id": "finance_summary",
+          "title": "Revenue summary",
+          "type": "metric",
+          "fields": ["amount", "state"]
+        },
+        {
+          "id": "finance_list",
+          "title": "Orders",
+          "type": "list",
+          "fields": ["amount", "state"]
+        },
+        {
+          "id": "finance_detail",
+          "title": "Order detail",
+          "type": "detail",
+          "fields": ["amount", "state"]
+        }
+      ]
+    },
+    {
+      "id": "customer-workspace",
+      "name": "Customer Workspace",
+      "kind": "employee",
+      "entity": "Customer",
+      "roles": ["sales", "admin"],
+      "fields": ["name", "state"],
+      "actions": [],
+      "sections": [
+        {
+          "id": "customer_list",
+          "title": "Customers",
+          "type": "list",
+          "fields": ["name", "state"]
+        },
+        {
+          "id": "customer_detail",
+          "title": "Customer detail",
+          "type": "detail",
+          "fields": ["name", "state"]
+        }
+      ]
     }
   ]
 }

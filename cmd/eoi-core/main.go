@@ -28,7 +28,7 @@ import (
 
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Println("usage: eoi-core <validate|verify|project|generate|demo|demo-reset|pilot-reset|provision|migrate|preflight|serve|healthcheck> [flags]")
+		fmt.Println("usage: eoi-core <validate|verify|evolve|project|generate|demo|demo-reset|pilot-reset|provision|migrate|preflight|serve|healthcheck> [flags]")
 		os.Exit(2)
 	}
 	switch os.Args[1] {
@@ -38,6 +38,10 @@ func main() {
 		}
 	case "verify":
 		if err := runVerify(os.Args[2:]); err != nil {
+			log.Fatal(err)
+		}
+	case "evolve":
+		if err := runEvolve(os.Args[2:]); err != nil {
 			log.Fatal(err)
 		}
 	case "project":
@@ -81,7 +85,7 @@ func main() {
 			log.Fatal(err)
 		}
 	default:
-		fmt.Println("usage: eoi-core <validate|verify|project|generate|demo|demo-reset|pilot-reset|provision|migrate|preflight|serve|healthcheck> [flags]")
+		fmt.Println("usage: eoi-core <validate|verify|evolve|project|generate|demo|demo-reset|pilot-reset|provision|migrate|preflight|serve|healthcheck> [flags]")
 		os.Exit(2)
 	}
 }

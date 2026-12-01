@@ -2,6 +2,9 @@
   "id": "equipment_maintenance",
   "version": "1.0.0",
   "description": "Domain pack: a generic maintenance lifecycle used only as a demonstration of the industry-agnostic core.",
+  "requires": [
+    "core.model@1.0.0"
+  ],
   "entities": [
     {
       "name": "Equipment",
@@ -83,6 +86,14 @@
       ]
     }
   ],
+  "metrics": [
+    {
+      "id": "downtime_hours",
+      "name": "Downtime hours",
+      "unit": "hours",
+      "target": 8
+    }
+  ],
   "goals": [
     {
       "id": "reduce_downtime",
@@ -91,6 +102,24 @@
       "capability": "maintenance.schedule",
       "metric": "downtime_hours",
       "target": 8
+    }
+  ],
+  "events": [
+    {
+      "id": "maintenance.scheduled",
+      "name": "Maintenance scheduled",
+      "entity": "MaintenanceOrder",
+      "command": "ScheduleMaintenance",
+      "type": "MaintenanceOrder.Scheduled",
+      "required_fields": ["equipment_id", "window"]
+    },
+    {
+      "id": "maintenance.completed",
+      "name": "Maintenance completed",
+      "entity": "MaintenanceOrder",
+      "command": "CompleteMaintenance",
+      "type": "MaintenanceOrder.Completed",
+      "required_fields": ["equipment_id"]
     }
   ],
   "workspaces": [
@@ -112,6 +141,38 @@
           "name": "ScheduleMaintenance",
           "permission": "maintenance.schedule"
         }
+      ],
+      "sections": [
+        {
+          "id": "planner_overview",
+          "title": "Maintenance plan",
+          "type": "metric",
+          "fields": ["equipment_id", "window", "state"]
+        },
+        {
+          "id": "planner_list",
+          "title": "Maintenance orders",
+          "type": "list",
+          "fields": ["equipment_id", "window", "state"]
+        },
+        {
+          "id": "planner_detail",
+          "title": "Order detail",
+          "type": "detail",
+          "fields": ["equipment_id", "window", "state"]
+        },
+        {
+          "id": "planner_form",
+          "title": "Plan maintenance",
+          "type": "form",
+          "fields": ["equipment_id", "window"]
+        },
+        {
+          "id": "planner_actions",
+          "title": "Actions",
+          "type": "actions",
+          "actions": ["ScheduleMaintenance"]
+        }
       ]
     },
     {
@@ -130,6 +191,61 @@
         {
           "name": "CompleteMaintenance",
           "permission": "maintenance.complete"
+        }
+      ],
+      "sections": [
+        {
+          "id": "operator_detail",
+          "title": "Assigned order",
+          "type": "detail",
+          "fields": ["equipment_id", "window", "state"]
+        },
+        {
+          "id": "operator_form",
+          "title": "Completion record",
+          "type": "form",
+          "fields": ["equipment_id", "window"]
+        },
+        {
+          "id": "operator_actions",
+          "title": "Actions",
+          "type": "actions",
+          "actions": ["CompleteMaintenance"]
+        },
+        {
+          "id": "operator_timeline",
+          "title": "Order timeline",
+          "type": "timeline",
+          "fields": ["state"]
+        }
+      ]
+    },
+    {
+      "id": "equipment_workspace",
+      "name": "Equipment Workspace",
+      "kind": "operations",
+      "entity": "Equipment",
+      "roles": ["operator", "admin"],
+      "fields": ["serial", "state"],
+      "actions": [],
+      "sections": [
+        {
+          "id": "equipment_list",
+          "title": "Equipment",
+          "type": "list",
+          "fields": ["serial", "state"]
+        },
+        {
+          "id": "equipment_detail",
+          "title": "Equipment detail",
+          "type": "detail",
+          "fields": ["serial", "state"]
+        },
+        {
+          "id": "equipment_timeline",
+          "title": "Service state",
+          "type": "timeline",
+          "fields": ["state"]
         }
       ]
     }

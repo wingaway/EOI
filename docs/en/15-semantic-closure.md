@@ -98,10 +98,22 @@ changes and changed entities require replay or a human review. The plan is
 evidence, not an automatic data rewrite.
 
 `pg.ApplyModelChangeProposal` accepts a `change_set` object in its patch. When
-present, it applies the typed change set to the active package and derives a
-real model release from it; the old "change one target" path remains for
-simple target proposals. The applied change set id, rationale and author are
-stored in the proposal details.
+present, it also requires a `proof` report for the derived package, applies the
+typed change set to the active package and derives a real model release. The
+proof must be strict, pass, name the same package/version, and carry the exact
+compiled digest; the release transaction checks the binding before it writes a
+draft. The old "change one target" path remains for simple target proposals.
+The applied change set id, rationale, author and proof digest are stored in the
+proposal details.
+
+`eoi-core evolve` is the local counterpart: it applies a change set, proves the
+next package, checks evolution compatibility, and emits the evidence bundle.
+A change that compiles but fails proof is rejected before it can become a
+release.
+
+**Verified by.** `TestProveChangeBindsProofToCompiledDigest`,
+`TestProveChangeRejectsUnprovenChange`, `TestProveChangeRejectsFailedProof`,
+`TestSelfModelBootstrapUsesItsOwnGovernance`.
 
 ## G3 · Capability map, portfolio and strategy
 

@@ -1,0 +1,17 @@
+{
+  "id": "self-model.proof-binding",
+  "rationale": "Make the self-model describe the proof digest that binds a release to its executable proof.",
+  "author": "eoi.bootstrap",
+  "target_version": "1.1.0",
+  "changes": [
+    {
+      "op": "add",
+      "path": "/entities/0/attributes/-",
+      "value": {
+        "name": "proof_digest",
+        "type": "string",
+        "required": false
+      }
+    }
+  ]
+}

@@ -1,0 +1,40 @@
+{
+  "description": "Service ticket proof: assign, resolve, and reject resolution before assignment.",
+  "steps": [
+    {
+      "op": "create",
+      "entity": "ServiceTicket",
+      "id": "t1",
+      "attributes": {"asset_id": "a1", "priority": "high"},
+      "expect": {"state": "new"}
+    },
+    {
+      "op": "execute",
+      "entity": "ServiceTicket",
+      "id": "t1",
+      "command": "AssignTicket",
+      "expect": {"state": "assigned"}
+    },
+    {
+      "op": "execute",
+      "entity": "ServiceTicket",
+      "id": "t1",
+      "command": "ResolveTicket",
+      "expect": {"state": "resolved"}
+    },
+    {
+      "op": "create",
+      "entity": "ServiceTicket",
+      "id": "t2",
+      "attributes": {"asset_id": "a2", "priority": "low"},
+      "expect": {"state": "new"}
+    },
+    {
+      "op": "execute",
+      "entity": "ServiceTicket",
+      "id": "t2",
+      "command": "ResolveTicket",
+      "expect": {"error": "invalid_transition"}
+    }
+  ]
+}

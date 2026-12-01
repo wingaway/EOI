@@ -155,6 +155,10 @@ func Generate(opts Options) (kernel.Package, error) {
 			ID: fmt.Sprintf("entity%d_activated", i), Name: "entity activated", Entity: entity,
 			Command: activate, Type: "Entity.Activated", RequiredFields: []string{"amount"},
 		})
+		pkg.Events = append(pkg.Events, kernel.EventContract{
+			ID: fmt.Sprintf("entity%d_closed", i), Name: "entity closed", Entity: entity,
+			Command: closeCmd, Type: "Entity.Closed", RequiredFields: []string{"amount"},
+		})
 		if stateProfile == "guarded" {
 			suspend := fmt.Sprintf("SuspendEntity%d", i)
 			resume := fmt.Sprintf("ResumeEntity%d", i)
