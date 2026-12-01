@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 
 	"eoi/internal/model"
 	"eoi/internal/verify"
@@ -17,10 +18,22 @@ func runVerify(args []string) error {
 	pack := fs.String("pack", "", "model package to verify; a directory verifies every *.json")
 	all := fs.Bool("all", false, "verify domainpacks/*.json and spec/self-model.json")
 	base := fs.String("base", "", "optional base package for evolution compatibility")
+	scriptPath := fs.String("script", "", "optional model script executed against both interpreters")
+	strict := fs.Bool("strict", false, "treat warnings and unchecked invariants as failures")
+	witnessPath := fs.String("witness", "", "write the proof report and step witnesses to this JSON file")
+	waive := fs.String("waive", "", "comma-separated invariant IDs to waive")
+	list := fs.Bool("list-invariants", false, "print the invariant catalog and exit")
 	asJSON := fs.Bool("json", false, "emit JSON reports")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
+	if *list {
+		for _, spec := range verify.Catalog() {
+			fmt.Printf("%-28s %-7s %s\n", spec.ID, spec.Severity, spec.Title)
+		}
+		return nil
+	}
+
 	paths := []string{}
 	if *pack != "" {
 		info, err := os.Stat(*pack)
@@ -50,38 +63,57 @@ func runVerify(args []string) error {
 	sort.Strings(paths)
 	paths = uniquePaths(paths)
 
-	reports := make([]verify.Report, 0, len(paths))
+	var script *verify.Script
+	if *scriptPath != "" {
+		loaded, err := verify.LoadScript(*scriptPath)
+		if err != nil {
+			return err
+		}
+		script = loaded
+	}
+	waived := splitList(*waive)
+
+	reports := make([]verify.ProofReport, 0, len(paths))
 	failed := 0
 	for _, path := range paths {
-		report, err := verify.CheckFile(path)
-		reports = append(reports, report)
+		report, err := verify.ProveFile(path, script, *strict, waived)
 		if err != nil && len(report.Findings) == 0 {
-			reports[len(reports)-1].Findings = append(reports[len(reports)-1].Findings, verify.Finding{
-				Code: "verify.failed", Severity: verify.Error, Message: err.Error(),
-			})
+			report.AddFinding("verify.failed", verify.Error, err.Error())
 		}
 		if *base != "" {
 			basePkg, baseErr := model.Load(*base)
 			nextPkg, nextErr := model.Load(path)
 			if baseErr != nil {
-				reports[len(reports)-1].Findings = append(reports[len(reports)-1].Findings, verify.Finding{
-					Code: "base.load_failed", Severity: verify.Error, Message: baseErr.Error(),
-				})
+				report.AddFinding("base.load_failed", verify.Error, baseErr.Error())
 			} else if nextErr == nil {
 				if _, compileErr := model.CompileEvolution(basePkg.Package, nextPkg.Package); compileErr != nil {
-					reports[len(reports)-1].Findings = append(reports[len(reports)-1].Findings, verify.Finding{
-						Code: "evolution.rejected", Severity: verify.Error, Message: compileErr.Error(),
-					})
+					report.AddFinding("evolution.rejected", verify.Error, compileErr.Error())
 				}
 			}
-			reports[len(reports)-1].OK = reportOK(reports[len(reports)-1])
 		}
-		if !reports[len(reports)-1].OK {
+		reports = append(reports, report)
+		if !report.OK {
 			failed++
 		}
 	}
+
+	if *witnessPath != "" {
+		raw, err := json.MarshalIndent(reports, "", "  ")
+		if err != nil {
+			return err
+		}
+		if err := os.MkdirAll(filepath.Dir(*witnessPath), 0o755); err != nil {
+			return err
+		}
+		if err := os.WriteFile(*witnessPath, append(raw, '\n'), 0o644); err != nil {
+			return err
+		}
+	}
 	if *asJSON {
-		raw, _ := json.MarshalIndent(reports, "", "  ")
+		raw, err := json.MarshalIndent(reports, "", "  ")
+		if err != nil {
+			return err
+		}
 		fmt.Println(string(raw))
 	} else {
 		for _, report := range reports {
@@ -90,6 +122,18 @@ func runVerify(args []string) error {
 				status = "FAILED"
 			}
 			fmt.Printf("%s %s %s %s\n", status, report.PackageID, report.Version, shortDigest(report.Digest))
+			for _, invariant := range report.Invariants {
+				fmt.Printf("  %-10s %-28s %s\n", invariant.Status, invariant.ID, invariant.Message)
+			}
+			for _, witness := range report.Witnesses {
+				mark := "match"
+				if !witness.Match {
+					mark = "DIVERGED"
+				}
+				fmt.Printf("  witness %d %-7s %-12s %-16s ref=%s runtime=%s state=%s %s\n",
+					witness.Step, witness.Op, witness.Entity, witness.Command,
+					witness.Reference, witness.Runtime, witness.State, mark)
+			}
 			for _, finding := range report.Findings {
 				fmt.Printf("  %-7s %-32s %s\n", finding.Severity, finding.Code, finding.Message)
 			}
@@ -101,13 +145,18 @@ func runVerify(args []string) error {
 	return nil
 }
 
-func reportOK(report verify.Report) bool {
-	for _, finding := range report.Findings {
-		if finding.Severity == verify.Error {
-			return false
+func splitList(raw string) []string {
+	if strings.TrimSpace(raw) == "" {
+		return nil
+	}
+	parts := strings.Split(raw, ",")
+	out := make([]string, 0, len(parts))
+	for _, part := range parts {
+		if trimmed := strings.TrimSpace(part); trimmed != "" {
+			out = append(out, trimmed)
 		}
 	}
-	return true
+	return out
 }
 
 func shortDigest(digest string) string {

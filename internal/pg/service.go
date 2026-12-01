@@ -886,17 +886,15 @@ func (s *Service) Execute(ctx context.Context, req eep.Request) (*eep.Result, er
 			return err
 		}
 		if !updateForm {
-			if contract, ok := c.Package.EventContractFor(req.EntityType, req.Command); ok {
-				for _, field := range contract.RequiredFields {
-					if _, exists := selfAttrs[field]; !exists {
-						if _, exists := commandAttrs[field]; !exists {
-							return fmt.Errorf("%w: event %s requires field %s", eep.ErrEventContract, contract.ID, field)
-						}
-					}
-				}
-				if contract.EvidenceRequired && len(outcome.Evidence) == 0 {
-					return fmt.Errorf("%w: event %s requires evidence", eep.ErrEventContract, contract.ID)
-				}
+			fields := make(map[string]any, len(selfAttrs)+len(commandAttrs))
+			for key, value := range selfAttrs {
+				fields[key] = value
+			}
+			for key, value := range commandAttrs {
+				fields[key] = value
+			}
+			if err := c.Package.ValidateEventContract(req.EntityType, req.Command, fields, len(outcome.Evidence) > 0); err != nil {
+				return fmt.Errorf("%w: %w", eep.ErrEventContract, err)
 			}
 		}
 		ev := outcome.Event

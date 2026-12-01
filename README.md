@@ -57,21 +57,27 @@ EOI treats an enterprise as an executable formal system, not a catalogue of vert
 
 - **Three axioms**: representation completeness, execution determinism, change accountability.
 - **Five closures**: ontology, semantics, governance, evolution and self-reference.
-- **A reference interpreter** independent of PostgreSQL and HTTP, plus differential tests against the production runtime.
-- **A model-space generator** that emits valid enterprise models and a mutation suite that proves illegal models are rejected.
-- **`eoi-core verify`**, which checks compiler-level invariants plus authority, event, goal, workspace and self-model completeness.
-- **A universal projection renderer** that turns any valid model into role-scoped list, detail, form, metric, timeline and action surfaces.
-- **A self-model** (`spec/self-model.json`) that EOI compiles, verifies and projects with its own tools.
+- **Two independent rule evaluators**: `internal/erl` is the production evaluator; `internal/erlref` is a separately written reference with canonical AST digests and differential tests.
+- **Event contracts are enforced in every execution path**: PostgreSQL, the in-memory runtime and the reference interpreter all reject missing required fields or evidence with the same refusal class.
+- **A reference interpreter** independent of PostgreSQL and HTTP, plus differential step/trace tests against the production runtime.
+- **A model-space generator** with chain/ring/star/mesh topologies, simple/guarded lifecycle profiles, valid semantic mutations and a compile-preserving minimizer.
+- **`eoi-core verify` as an executable proof tool**: invariant catalog I1–I8, model scripts, reference/runtime differential, `-strict`, `-waive`, and JSON witnesses.
+- **A universal projection with a governed execution loop**: role-scoped surfaces carry `CommandBinding` descriptors; `eoi-core project -execute` resolves the binding, checks a Grant and runs the deterministic runtime.
+- **A self-model** (`spec/self-model.json` + `spec/self-model.script.json`) that EOI compiles, proves and projects with its own tools.
 
 Read the formal contract in [spec/axioms.md](spec/axioms.md), [spec/semantics.md](spec/semantics.md) and [spec/self-model.md](spec/self-model.md).
 
 ```bash
 go run ./cmd/eoi-core verify -all
-go run ./cmd/eoi-core generate -entities 5 -seed 7 -out artifacts/generated-model.json
+go run ./cmd/eoi-core verify -pack spec/self-model.json -script spec/self-model.script.json -strict -witness artifacts/self-proof.json
+go run ./cmd/eoi-core generate -entities 5 -topology mesh -state-profile guarded -out artifacts/generated-model.json
+go run ./cmd/eoi-core generate -entities 2 -space artifacts/model-space
 go run ./cmd/eoi-core project -pack spec/self-model.json -role architect -out artifacts/self-projection.html
+go run ./cmd/eoi-core project -pack domainpacks/sales_order.json -workspace sales_workspace \
+  -id o1 -execute ConfirmOrder -attrs '{"customer_id":"c1","amount":10}' -grant sales_order.confirm
 ```
 
-The projection is a model-generated surface, not a hand-written industry console. It does not fabricate data; execution still requires a Grant and the deterministic runtime.
+The projection is a model-generated surface, not a hand-written industry console. It does not fabricate data; execution requires a Grant, an approval id when the binding is high-risk, and the deterministic runtime. The HTML carries the same binding as the CLI executor, but the browser does not execute transitions by itself.
 
 ## What is implemented
 
@@ -95,7 +101,7 @@ The projection is a model-generated surface, not a hand-written industry console
 - **Commercial baseline**: plans, quotas, usage, Stripe Checkout invoices, webhooks and platform operations.
 - **Operator console** at `/ui/` with English default and Chinese switching; eight role-oriented workspaces.
 - **Native deployment**: systemd + nginx + PostgreSQL, HA streaming replica, WAL archiving and PITR scripts. Docker is not required.
-- **Bilingual documentation**: English design series and the complete Chinese archive.
+- **Bilingual documentation**: English design series and a Chinese historical archive.
 
 The test suite covers unit, integration, PostgreSQL, OIDC, payment, provider, KMS, rate limiting, UI E2E, backup/restore and HA drills. Run `go test ./...` for the current result.
 
@@ -155,19 +161,21 @@ domainpacks/         industry model packages
 scripts/             verification, E2E and operations scripts
 spec/                formal axioms, semantics, self-model and protocol specifications
 docs/en/             English design series
-docs/zh/             Chinese design series and status reports
+docs/zh/             Chinese historical design archive
 ```
 
 Key modules:
 
 | Module | Purpose |
 |---|---|
-| `internal/kernel` | Model types, envelope, validation |
+| `internal/kernel` | Model types, envelope, validation, event-contract enforcement |
+| `internal/erl` | Production rule expression parser/evaluator |
+| `internal/erlref` | Independent reference evaluator and canonical AST digest |
 | `internal/model` | Compiler, release and compatibility |
 | `internal/semantics` | Reference interpreter and differential contract |
-| `internal/generator` | Model-space generator and illegal-model mutations |
-| `internal/verify` | Axiom-driven invariant checks and reports |
-| `internal/projection` | Universal role-scoped surface renderer |
+| `internal/generator` | Model-space generator, semantic mutations and minimizer |
+| `internal/verify` | Invariant catalog, proof scripts, witnesses and differential checks |
+| `internal/projection` | Universal surface renderer, command bindings and governed executor |
 | `internal/pg` | PostgreSQL persistence, RLS, migrations |
 | `internal/api` | HTTP API and handler wiring |
 | `internal/eep` | Execution protocol and grants |
@@ -198,10 +206,11 @@ Key modules:
 - [12 · Rule expression language](docs/en/12-rule-expression-language.md)
 - [13 · Unified security architecture](docs/en/13-unified-security-architecture.md)
 - [14 · Security and governance specification](docs/en/14-security-and-governance-spec.md)
+- [15 · Semantic closure](docs/en/15-semantic-closure.md)
 
 ### Chinese archive
 
-The complete Chinese design series and the historical status/acceptance reports (`30`–`49`) are preserved in [`docs/zh/`](docs/zh/). The English series is the maintained entry point for international readers; the Chinese originals remain the authoritative record of the design history.
+The foundational Chinese series (`00`–`14`) is preserved in [`docs/zh/`](docs/zh/) as a historical record. The status and acceptance reports `30`–`49` remain in git history but are not part of the current tree. The English series is the maintained entry point; where the two differ, the English documents and `spec/` describe the current system.
 
 ## UI language
 

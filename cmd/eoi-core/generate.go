@@ -14,6 +14,10 @@ func runGenerate(args []string) error {
 	fs := flag.NewFlagSet("generate", flag.ContinueOnError)
 	entities := fs.Int("entities", 3, "number of synthetic entities")
 	seed := fs.Int64("seed", 1, "deterministic seed")
+	topology := fs.String("topology", "chain", "relation topology: chain, ring, star or mesh")
+	stateProfile := fs.String("state-profile", "simple", "lifecycle profile: simple or guarded")
+	space := fs.String("space", "", "write the whole topology x state-profile x seed model space to this directory")
+	minimize := fs.Bool("minimize", false, "remove optional declarations while preserving compilation")
 	out := fs.String("out", "", "output package path; empty writes JSON to stdout")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -24,9 +28,23 @@ func runGenerate(args []string) error {
 	options := generator.DefaultOptions()
 	options.Entities = *entities
 	options.Seed = *seed
+	options.Topology = *topology
+	options.StateProfile = *stateProfile
+	if *space != "" {
+		if err := writeSpace(*space, options); err != nil {
+			return err
+		}
+		return nil
+	}
 	pkg, err := generator.Generate(options)
 	if err != nil {
 		return err
+	}
+	if *minimize {
+		pkg, err = generator.Minimize(pkg)
+		if err != nil {
+			return err
+		}
 	}
 	raw, err := json.MarshalIndent(pkg, "", "  ")
 	if err != nil {
@@ -45,5 +63,31 @@ func runGenerate(args []string) error {
 	}
 	cover := generator.Cover(pkg)
 	fmt.Printf("wrote %s (%d entities, %d primitives)\n", *out, cover.Entities, len(cover.Primitives))
+	return nil
+}
+
+func writeSpace(dir string, base generator.Options) error {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	for i, variant := range generator.Variants() {
+		options := base
+		options.Topology = variant.Topology
+		options.StateProfile = variant.StateProfile
+		options.Seed = variant.Seed
+		pkg, err := generator.Generate(options)
+		if err != nil {
+			return fmt.Errorf("variant %+v: %w", variant, err)
+		}
+		raw, err := json.MarshalIndent(pkg, "", "  ")
+		if err != nil {
+			return err
+		}
+		name := fmt.Sprintf("%02d-%s-%s-%d.json", i+1, variant.Topology, variant.StateProfile, variant.Seed)
+		if err := os.WriteFile(filepath.Join(dir, name), append(raw, '\n'), 0o644); err != nil {
+			return err
+		}
+	}
+	fmt.Printf("wrote %d models to %s\n", len(generator.Variants()), dir)
 	return nil
 }

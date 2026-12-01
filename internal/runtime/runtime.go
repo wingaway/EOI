@@ -15,6 +15,7 @@ var (
 	ErrTransition = errors.New("invalid transition")
 	ErrValidation = errors.New("validation failed")
 	ErrRule       = errors.New("rule rejected")
+	ErrContract   = errors.New("event contract violated")
 )
 
 type Actor struct {
@@ -147,6 +148,9 @@ func (e *Engine) ExecuteWithContext(tenantID, typeName, id, command string, acto
 	if err := c.Package.EvaluateRuntimeRules(typeName, command, ruleCtx); err != nil {
 		return nil, Event{}, fmt.Errorf("%w: %w", ErrRule, err)
 	}
+	if err := c.Package.ValidateEventContract(typeName, command, runtimeEventFields(inst, supplied), runtimeEvidenceProvided(supplied)); err != nil {
+		return nil, Event{}, fmt.Errorf("%w: %w", ErrContract, err)
+	}
 	from := inst.State
 	inst.State = cmd.To
 	ev := Event{
@@ -181,6 +185,48 @@ func runtimeRuleContext(inst *Instance, cmd kernel.Command, actor Actor, supplie
 		ctx[key] = value
 	}
 	return ctx
+}
+
+func runtimeEventFields(inst *Instance, supplied map[string]any) map[string]any {
+	fields := cloneMap(inst.Attributes)
+	if extra, ok := supplied["self"].(map[string]any); ok {
+		for key, value := range extra {
+			fields[key] = value
+		}
+	}
+	if command, ok := supplied["command"].(map[string]any); ok {
+		for key, value := range command {
+			fields[key] = value
+		}
+	}
+	return fields
+}
+
+func runtimeEvidenceProvided(supplied map[string]any) bool {
+	if evidencePresent(supplied["evidence"]) {
+		return true
+	}
+	if command, ok := supplied["command"].(map[string]any); ok {
+		return evidencePresent(command["evidence"])
+	}
+	return false
+}
+
+func evidencePresent(value any) bool {
+	switch v := value.(type) {
+	case nil:
+		return false
+	case string:
+		return v != ""
+	case []any:
+		return len(v) > 0
+	case []string:
+		return len(v) > 0
+	case map[string]any:
+		return len(v) > 0
+	default:
+		return true
+	}
 }
 
 func (e *Engine) Get(tenantID, typeName, id string) (*Instance, error) {

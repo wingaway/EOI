@@ -4,6 +4,7 @@ import (
 	"errors"
 	"testing"
 
+	"eoi/internal/kernel"
 	"eoi/internal/model"
 	"eoi/internal/runtime"
 )
@@ -123,6 +124,34 @@ func TestDifferentialAgainstInMemoryRuntime(t *testing.T) {
 	}
 	if successful != len(live.Events()) {
 		t.Fatalf("reference successful transitions = %d, runtime = %d", successful, len(live.Events()))
+	}
+}
+
+func TestReferenceRejectsEventContractViolation(t *testing.T) {
+	c, err := model.Compile(kernel.Package{
+		ID: "contract", Version: "1.0.0",
+		Entities: []kernel.Entity{{
+			Name: "Task", Attributes: []kernel.Attribute{{Name: "title", Type: "string", Required: true}},
+			States: []string{"open", "submitted"}, Initial: "open",
+		}},
+		Commands: []kernel.Command{{Name: "Submit", Entity: "Task", From: []string{"open"}, To: "submitted", Permission: "task.submit"}},
+		Events: []kernel.EventContract{{
+			ID: "task.submitted", Name: "Task Submitted", Entity: "Task", Command: "Submit", Type: "Task.Submitted",
+			RequiredFields: []string{"title"}, EvidenceRequired: true,
+		}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := New(c.Package)
+	if _, err := m.Create("tenant", "Task", "t1", map[string]any{"title": "pay"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := m.Execute("tenant", "Task", "t1", "Submit", Actor{ID: "h", Kind: "human"}, nil); !errors.Is(err, ErrContract) {
+		t.Fatalf("execute error = %v, want contract", err)
+	}
+	if inst, _ := m.Get("tenant", "Task", "t1"); inst.State != "open" {
+		t.Fatalf("state changed after contract rejection: %s", inst.State)
 	}
 }
 

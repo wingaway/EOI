@@ -81,7 +81,7 @@ func main() {
 			log.Fatal(err)
 		}
 	default:
-		fmt.Println("usage: eoi-core <validate|demo|demo-reset|pilot-reset|provision|migrate|preflight|serve|healthcheck> [flags]")
+		fmt.Println("usage: eoi-core <validate|verify|project|generate|demo|demo-reset|pilot-reset|provision|migrate|preflight|serve|healthcheck> [flags]")
 		os.Exit(2)
 	}
 }

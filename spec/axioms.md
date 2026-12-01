@@ -91,7 +91,7 @@ EOI 只研究这个系统的最小结构：
 
 ## 3. 不变量
 
-以下不变量必须对任意可达状态成立。`eoi-core verify` 至少检查其中可静态判定的部分。
+以下不变量必须对任意可达状态成立。`eoi-core verify` 至少检查其中可静态判定的部分。注意：本表的 I1–I10 是公理层编号；CLI 的 `-list-invariants` 输出的是另一套可执行目录 `I1.compile` … `I8.trace-equivalence`，两者不是同一编号空间。
 
 | 编号 | 不变量 | 检查方式 |
 |---|---|---|
@@ -103,7 +103,7 @@ EOI 只研究这个系统的最小结构：
 | I6 | 工作空间的字段、动作、分区必须引用已声明对象 | 编译期 |
 | I7 | 每个目标的度量必须可识别；未声明度量至少产生警告 | 静态检查 |
 | I8 | 每个实体至少有一个角色可进入的投影 | 静态检查，允许警告 |
-| I9 | 同一摘要的模型在参考解释器与生产 runtime 上差分一致 | 运行时/测试 |
+| I9 | 同一摘要的模型在参考解释器与生产 runtime 上差分一致 | `verify -script` 的 I7/I8 |
 | I10 | 每个已发布变更都有基线、审批与回滚目标 | 治理流程 |
 
 I1–I6 是**硬约束**：违反则包不可编译。I7–I8 是**完整性约束**：违反不一定使包非法，但说明模型尚未闭合。I9–I10 是**系统约束**：它们约束实现与流程，而不只是 JSON。
@@ -191,9 +191,9 @@ EOI 不接受「客户说好用」作为主要验证。它接受以下反例：
 | 公理/闭包 | 代码入口 |
 |---|---|
 | A1 表示无损 | `internal/model.Compile`、`kernel.Package.Validate` |
-| A2 执行不分叉 | `internal/runtime`、`internal/semantics`、差分测试 |
+| A2 执行不分叉 | `internal/erl`、`internal/erlref`、`internal/runtime`、`internal/semantics`、`internal/verify` 证明脚本 |
 | A3 变更不失责 | `internal/model.CompileEvolution`、变更集与治理链 |
-| 语义闭包 | `internal/semantics` 参考解释器 |
-| 演化闭包 | `internal/generator` 变异测试、`eoi-core verify` |
-| 自指闭包 | `spec/self-model.json`、`internal/model/selfmodel_test.go` |
-| 通用投影 | `internal/projection`、`eoi-core project` |
+| 语义闭包 | `internal/semantics` 参考解释器、`internal/erlref` 独立求值器 |
+| 演化闭包 | `internal/generator` 模型空间/语义变异、`eoi-core verify -strict` |
+| 自指闭包 | `spec/self-model.json`、`spec/self-model.script.json`、`internal/model/selfmodel_test.go` |
+| 通用投影 | `internal/projection`、`CommandBinding`、`eoi-core project -execute` |

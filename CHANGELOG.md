@@ -7,7 +7,7 @@ All notable changes to EOI Core are documented here. The format follows Keep a C
 ### Added
 
 - Open-source release under Apache License 2.0.
-- English documentation series `00`–`15` and a Chinese archive under `docs/zh`.
+- English documentation series `00`–`15` and a Chinese historical archive under `docs/zh`.
 - Semantic closure for seven EOI gaps: executable EOM with approval gating,
   typed change sets and migration plans, capability portfolio strategy,
   dynamic orchestration, multi-entity AI drafts with a privacy gateway,
@@ -29,9 +29,31 @@ All notable changes to EOI Core are documented here. The format follows Keep a C
   verifies and projects itself.
 - Universal projection renderer `internal/projection` and `eoi-core project`.
 - Model generation CLI `eoi-core generate`.
+- Independent ERL reference evaluator `internal/erlref` with canonical AST
+  digests and a generative differential suite against `internal/erl`.
+- Event-contract enforcement in `internal/kernel`, `internal/runtime` and
+  `internal/semantics`: required fields and required evidence reject before a
+  state change.
+- Executable proof tool: `eoi-core verify` now runs invariant catalog I1–I8,
+  model scripts, reference/runtime trace differential, `-strict`, `-waive`,
+  `-list-invariants` and JSON witnesses.
+- Model-space expansion: chain/ring/star/mesh topologies, simple/guarded
+  lifecycle profiles, semantic mutants and a compile-preserving minimizer.
+- Governed projection execution: `CommandBinding`, permission-scoped grants,
+  approval ids for high-risk bindings, `projection.Executor`, and
+  `eoi-core project -execute`.
+- Self-model proof script `spec/self-model.script.json`.
 
 ### Changed
 
+- `internal/semantics` no longer shares `kernel.EvaluateRuntimeRules`; it
+  evaluates rules through `internal/erlref`, so a production ERL bug cannot
+  mask itself in the reference interpreter.
+- PostgreSQL execution now delegates event-contract checks to the same kernel
+  helper used by the in-memory runtime and reference interpreter.
+- CI now runs the self-model proof script with `-strict` after the test suite.
+- The Chinese archive is reduced to the foundational `00`–`14` series; stale
+  status and acceptance reports remain only in git history.
 - Runtime command execution now evaluates model rules through
   `ExecuteWithContext`, with canonical `self`, `command`, `actor`, `tenant`,
   `now` and `risk` roots and caller-supplied context merging.

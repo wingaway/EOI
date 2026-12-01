@@ -156,9 +156,11 @@ r = \langle \mathrm{id}, \mathrm{kind}, e, c, \phi, \mathrm{effect}, \mathrm{mes
 4. 构造规则上下文；
 5. 依次求值实体约束、命令前置条件、包级规则；
 6. 任一规则拒绝 → `rule_rejected`，状态不变；
-7. 状态改为 `to`；
-8. 产生事件；
-9. 返回新实例与事件。
+7. 按最具体的事件契约校验 `required_fields` 与 `evidence_required`；
+8. 契约不满足 → `contract_violation`，状态不变；
+9. 状态改为 `to`；
+10. 产生事件；
+11. 返回新实例与事件。
 
 第 3 步失败也必须产生一个可观察的拒绝步骤；参考解释器把它记录为 `Step`，生产 runtime 返回错误。二者都不得改变状态。
 
@@ -198,7 +200,9 @@ r = \langle \mathrm{id}, \mathrm{kind}, e, c, \phi, \mathrm{effect}, \mathrm{mes
 - `required_fields`：命令属性中必须出现的字段；
 - `evidence_required`：必须携带证据。
 
-`verify` 检查契约的结构：命令是否有契约、`required_fields` 是否引用实体属性。参考解释器当前只把成功转移记录为 `Step`，**不在执行路径强制契约字段或证据**；生产 runtime 也应把契约校验作为独立治理步骤。在接入之前，不得声称事件契约已经被执行。事件不是日志的附属品，而是模型声明的可观察输出。
+`verify` 检查契约的结构：命令是否有契约、`required_fields` 是否引用实体属性。**事件契约现在是三条执行路径的共同步骤**：`internal/pg`、`internal/runtime` 与 `internal/semantics` 都调用 `kernel.Package.ValidateEventContract`。
+
+字段集合由实体属性、`self` 补充属性和命令属性合并而成；`evidence` 可以来自顶层 `supplied["evidence"]` 或 `supplied["command"]["evidence"]`。字段为空字符串、空列表或空映射都视为缺失。契约拒绝发生在状态改变之前，并以 `contract_violation` 分类，不能降级为通用错误。
 
 证据（evidence）是事件的可归档附件。证据的摘要、来源与保留策略由治理层负责；语义层只要求「需要证据时，证据必须存在」。
 
@@ -260,6 +264,15 @@ r = \langle \mathrm{id}, \mathrm{kind}, e, c, \phi, \mathrm{effect}, \mathrm{mes
 
 投影器是**通用**的：它不知道行业，只认识模型原语。行业界面不是手写页面，而是模型在角色维度上的像。
 
+每个动作携带一个 `CommandBinding`：工作空间、实体、命令、权限、能力、风险、`from`/`to`、事件契约的必填字段与证据要求。绑定不是提示文案，而是执行契约。受治理执行必须：
+
+1. 从投影解析绑定，不接受界面自造的命令；
+2. 校验 Grant 的工作空间、命令白名单与权限；
+3. 高风险绑定（`requires_approval`）必须有审批 ID，且审批不得跨工作空间；
+4. 通过确定性 runtime 执行，由 runtime 继续执行规则与事件契约。
+
+`eoi-core project -execute` 是这一路径的参考实现；它不绕过浏览器中的绑定，而是执行同一个绑定。
+
 ## 10. 参考解释器与差分一致性
 
 参考解释器 `internal/semantics.Machine` 是本文的可执行版本。它：
@@ -267,16 +280,17 @@ r = \langle \mathrm{id}, \mathrm{kind}, e, c, \phi, \mathrm{effect}, \mathrm{mes
 - 不依赖 PostgreSQL、HTTP、消息队列；
 - 不做授权判定，只记录主体事实；
 - 记录 `Step` 序列，便于逐步比较；
-- 与生产 runtime 共享 `kernel.Package.EvaluateRuntimeRules`。
+- 通过独立的 `internal/erlref` 求值规则，不共享生产 ERL 实现；
+- 执行与生产 runtime 相同的事件契约检查。
 
 差分测试比较：
 
-- 每一步是否出错；
+- 每一步是否出错以及错误类别；
 - 成功步骤的 `from` / `to` / `state`；
 - 成功执行次数；
 - 事件数量。
 
-已知边界：当前差分测试共享同一个规则求值器，因此主要验证状态机、错误路径与事件路径，**尚未独立验证 ERL 求值器本身**。要完成更强的语义闭包，需要独立的 ERL 参考求值器或基于属性的求值测试。
+`internal/verify` 把差分提升为可执行证明：`-script` 提供 `create` / `execute` / `get` 步骤，`I7.script-determinism` 重跑参考解释器，`I8.trace-equivalence` 比较参考解释器与内存 runtime；`-strict` 把 warning 和 `unchecked` 都视为失败，`-witness` 输出逐步 JSON。自指模型的脚本在 `spec/self-model.script.json`。
 
 ## 11. 错误分类
 
@@ -295,13 +309,15 @@ r = \langle \mathrm{id}, \mathrm{kind}, e, c, \phi, \mathrm{effect}, \mathrm{mes
 
 一个实现要声称自己符合本规范，至少要通过：
 
-1. `go test ./internal/semantics -count=1 -v`
+1. `go test ./internal/erl ./internal/erlref ./internal/semantics -count=1 -v`
 2. `go test ./internal/generator -count=1 -v`
 3. `go test ./internal/projection -count=1 -v`
 4. `go run ./cmd/eoi-core verify -all`
-5. `go run ./cmd/eoi-core project -pack spec/self-model.json -role architect -out artifacts/self-projection.html`
+5. `go run ./cmd/eoi-core verify -pack spec/self-model.json -script spec/self-model.script.json -strict -witness artifacts/self-proof.json`
+6. `go run ./cmd/eoi-core project -pack spec/self-model.json -role architect -out artifacts/self-projection.html`
+7. `go run ./cmd/eoi-core project -pack domainpacks/sales_order.json -workspace sales_workspace -id o1 -execute ConfirmOrder -attrs '{"customer_id":"c1","amount":10}' -grant sales_order.confirm`
 
-第 1 项验证参考解释器与差分；第 2 项验证模型空间与变异；第 3 项验证通用投影；第 4 项验证全部领域包与自指模型；第 5 项验证自指模型可以被投影为可操作界面。
+第 1 项验证两个独立 ERL 求值器、状态机与差分；第 2 项验证模型空间、变异与最小化；第 3 项验证通用投影与治理执行器；第 4 项验证全部领域包与自指模型；第 5 项验证证明脚本、确定性与参考/runtime 轨迹等价；第 6 项验证自指模型可以被投影为可操作界面；第 7 项验证投影绑定能通过 Grant 进入确定性 runtime。
 
 ## 13. 与公理的对应
 

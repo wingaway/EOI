@@ -5,6 +5,12 @@ This document records the semantic closure delivered on top of the published
 that every external production integration is complete. The test names cited
 here run in the repository's normal `go test ./...` suite.
 
+> **Later formal closure.** The independent ERL reference evaluator,
+> executable proof tool (`I1`–`I8`), model-space generator and governed
+> projection executor are documented in `spec/` and the repository README.
+> This note remains the record of the seven-gap enterprise-semantics layer, not
+> the final description of the formal core.
+
 ## Why this layer exists
 
 The kernel already compiled, released, executed and audited models. Seven

@@ -21,11 +21,16 @@ type Field struct {
 }
 
 type Action struct {
-	Name             string `json:"name"`
-	Permission       string `json:"permission"`
-	Capability       string `json:"capability"`
-	Risk             string `json:"risk"`
-	RequiresApproval bool   `json:"requires_approval"`
+	Name             string   `json:"name"`
+	Permission       string   `json:"permission"`
+	Capability       string   `json:"capability"`
+	Risk             string   `json:"risk"`
+	RequiresApproval bool     `json:"requires_approval"`
+	Entity           string   `json:"entity,omitempty"`
+	From             []string `json:"from,omitempty"`
+	To               string   `json:"to,omitempty"`
+	RequiredFields   []string `json:"required_fields,omitempty"`
+	EvidenceRequired bool     `json:"evidence_required,omitempty"`
 }
 
 type Section struct {
@@ -91,10 +96,16 @@ func Project(pkg kernel.Package, role string) (Model, error) {
 			if permission == "" {
 				permission = cmd.Permission
 			}
-			surface.Actions = append(surface.Actions, Action{
+			action := Action{
 				Name: cmd.Name, Permission: permission, Capability: cmd.Capability,
 				Risk: cmd.Risk, RequiresApproval: cmd.RequiresApproval,
-			})
+				Entity: workspace.Entity, From: append([]string(nil), cmd.From...), To: cmd.To,
+			}
+			if contract, ok := pkg.EventContractFor(workspace.Entity, cmd.Name); ok {
+				action.RequiredFields = append([]string(nil), contract.RequiredFields...)
+				action.EvidenceRequired = contract.EvidenceRequired
+			}
+			surface.Actions = append(surface.Actions, action)
 		}
 		if len(workspace.Sections) == 0 {
 			surface.Sections = synthesizedSections(surface)
@@ -188,6 +199,7 @@ func inputType(t string) string {
 var projectionTemplate = template.Must(template.New("projection").Funcs(template.FuncMap{
 	"inputType":         inputType,
 	"hasActionsSection": hasActionsSection,
+	"join":              strings.Join,
 }).Parse(`<!doctype html>
 <html lang="en">
 <head>
@@ -259,7 +271,7 @@ dialog::backdrop { background:rgba(15,23,42,.35); }
         {{else if eq .Type "timeline"}}
           <ol class="timeline"><li>No events recorded.</li></ol>
         {{else if eq .Type "actions"}}
-          {{range .Actions}}<button class="action" data-action="{{.Name}}" data-permission="{{.Permission}}" data-approval="{{.RequiresApproval}}">{{.Name}}</button>{{end}}
+          {{range .Actions}}<button class="action" data-action="{{.Name}}" data-entity="{{.Entity}}" data-permission="{{.Permission}}" data-approval="{{.RequiresApproval}}" data-from="{{join .From ","}}" data-to="{{.To}}" data-required="{{join .RequiredFields ","}}" data-evidence="{{.EvidenceRequired}}">{{.Name}}</button>{{end}}
         {{else}}
           <div class="empty">Unknown section type: {{.Type}}</div>
         {{end}}
@@ -267,12 +279,12 @@ dialog::backdrop { background:rgba(15,23,42,.35); }
       {{end}}
     </div>
     {{if not (hasActionsSection $surface.Sections)}}
-      <div class="card"><h3>Actions</h3>{{range $surface.Actions}}<button class="action" data-action="{{.Name}}" data-permission="{{.Permission}}" data-approval="{{.RequiresApproval}}">{{.Name}}</button>{{end}}</div>
+      <div class="card"><h3>Actions</h3>{{range $surface.Actions}}<button class="action" data-action="{{.Name}}" data-entity="{{.Entity}}" data-permission="{{.Permission}}" data-approval="{{.RequiresApproval}}" data-from="{{join .From ","}}" data-to="{{.To}}" data-required="{{join .RequiredFields ","}}" data-evidence="{{.EvidenceRequired}}">{{.Name}}</button>{{end}}</div>
     {{end}}
   </section>
   {{end}}
 </main>
-<dialog id="actionDialog"><h3 id="actionTitle"></h3><p id="actionMeta"></p><p>This projection is a model-generated surface. Execution still requires a Grant and the deterministic runtime.</p><button onclick="document.getElementById('actionDialog').close()">Close</button></dialog>
+<dialog id="actionDialog"><h3 id="actionTitle"></h3><p id="actionMeta"></p><p>This projection is bound to a model command. Execution requires a Grant and the deterministic runtime; a high-risk binding also requires an approval id. The same binding is executable through <code>eoi-core project -execute ... -approval &lt;id&gt;</code>.</p><button onclick="document.getElementById('actionDialog').close()">Close</button></dialog>
 <script>
 const buttons = [...document.querySelectorAll('nav button')];
 for (const button of buttons) {
@@ -286,7 +298,7 @@ for (const button of buttons) {
 for (const button of document.querySelectorAll('button.action')) {
   button.addEventListener('click', () => {
     document.getElementById('actionTitle').textContent = button.dataset.action;
-    document.getElementById('actionMeta').textContent = 'permission ' + button.dataset.permission + ' · approval ' + button.dataset.approval;
+    document.getElementById('actionMeta').textContent = 'entity ' + button.dataset.entity + ' · ' + button.dataset.from + ' → ' + button.dataset.to + ' · permission ' + button.dataset.permission + ' · approval ' + button.dataset.approval + ' · required ' + (button.dataset.required || 'none') + ' · evidence ' + button.dataset.evidence;
     document.getElementById('actionDialog').showModal();
   });
 }

@@ -1,0 +1,30 @@
+{
+  "description": "Self-model proof: compile and publish an EOI model package through the reference interpreter and the in-memory runtime.",
+  "steps": [
+    {
+      "op": "create",
+      "entity": "ModelPackage",
+      "id": "eoi-self-proof",
+      "attributes": {
+        "name": "eoi",
+        "version": "1.0.0",
+        "digest": "sha256:proof"
+      },
+      "expect": { "state": "draft" }
+    },
+    {
+      "op": "execute",
+      "entity": "ModelPackage",
+      "id": "eoi-self-proof",
+      "command": "CompilePackage",
+      "expect": { "state": "compiled" }
+    },
+    {
+      "op": "execute",
+      "entity": "ModelPackage",
+      "id": "eoi-self-proof",
+      "command": "PublishPackage",
+      "expect": { "state": "published" }
+    }
+  ]
+}

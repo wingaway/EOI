@@ -121,6 +121,40 @@ func TestInstancePinsItsModelVersion(t *testing.T) {
 	}
 }
 
+func TestEventContractRejectedBeforeStateChange(t *testing.T) {
+	c, err := model.Compile(kernel.Package{
+		ID: "contract", Version: "1.0.0",
+		Entities: []kernel.Entity{{
+			Name: "Task", Attributes: []kernel.Attribute{{Name: "title", Type: "string", Required: true}},
+			States: []string{"open", "submitted"}, Initial: "open",
+		}},
+		Commands: []kernel.Command{{Name: "Submit", Entity: "Task", From: []string{"open"}, To: "submitted", Permission: "task.submit"}},
+		Events: []kernel.EventContract{{
+			ID: "task.submitted", Name: "Task Submitted", Entity: "Task", Command: "Submit", Type: "Task.Submitted",
+			RequiredFields: []string{"title"}, EvidenceRequired: true,
+		}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := NewEngine()
+	if err := e.Load("tenant", c); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.Create("tenant", "Task", "t1", map[string]any{"title": "pay"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := e.Execute("tenant", "Task", "t1", "Submit", Actor{ID: "h", Kind: "human"}); !errors.Is(err, ErrContract) {
+		t.Fatalf("execute error = %v, want contract error", err)
+	}
+	if inst, _ := e.Get("tenant", "Task", "t1"); inst.State != "open" {
+		t.Fatalf("state changed after contract rejection: %s", inst.State)
+	}
+	if _, _, err := e.ExecuteWithContext("tenant", "Task", "t1", "Submit", Actor{ID: "h", Kind: "human"}, map[string]any{"evidence": []string{"receipt"}}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestUnknownTenantIsolated(t *testing.T) {
 	e := NewEngine()
 	if err := e.Load("a", loadPack(t, "sales_order")); err != nil {

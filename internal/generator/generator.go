@@ -13,14 +13,16 @@ import (
 )
 
 type Options struct {
-	Seed        int64
-	Entities    int
-	IncludeEOM  bool
-	IncludeData bool
+	Seed         int64
+	Entities     int
+	IncludeEOM   bool
+	IncludeData  bool
+	Topology     string // chain (default), ring, star, mesh
+	StateProfile string // simple (default), guarded
 }
 
 func DefaultOptions() Options {
-	return Options{Seed: 1, Entities: 3, IncludeData: true}
+	return Options{Seed: 1, Entities: 3, IncludeData: true, Topology: "chain", StateProfile: "simple"}
 }
 
 type Coverage struct {
@@ -51,6 +53,24 @@ func Generate(opts Options) (kernel.Package, error) {
 	if opts.Entities > 64 {
 		return kernel.Package{}, fmt.Errorf("generator: entities must be <= 64")
 	}
+	topology := opts.Topology
+	if topology == "" {
+		topology = "chain"
+	}
+	switch topology {
+	case "chain", "ring", "star", "mesh":
+	default:
+		return kernel.Package{}, fmt.Errorf("generator: unknown topology %q (want chain, ring, star or mesh)", topology)
+	}
+	stateProfile := opts.StateProfile
+	if stateProfile == "" {
+		stateProfile = "simple"
+	}
+	switch stateProfile {
+	case "simple", "guarded":
+	default:
+		return kernel.Package{}, fmt.Errorf("generator: unknown state profile %q (want simple or guarded)", stateProfile)
+	}
 	entityCount := opts.Entities
 	kindOffset := int(opts.Seed % 4)
 	if kindOffset < 0 {
@@ -66,6 +86,10 @@ func Generate(opts Options) (kernel.Package, error) {
 
 	for i := 0; i < entityCount; i++ {
 		name := fmt.Sprintf("Entity%d", i)
+		states := []string{"draft", "active", "closed"}
+		if stateProfile == "guarded" {
+			states = []string{"draft", "active", "suspended", "closed"}
+		}
 		pkg.Entities = append(pkg.Entities, kernel.Entity{
 			Name: name,
 			Attributes: []kernel.Attribute{
@@ -73,7 +97,7 @@ func Generate(opts Options) (kernel.Package, error) {
 				{Name: "amount", Type: "decimal", Required: true},
 				{Name: "note", Type: "string"},
 			},
-			States:  []string{"draft", "active", "closed"},
+			States:  states,
 			Initial: "draft",
 		})
 	}
@@ -97,6 +121,24 @@ func Generate(opts Options) (kernel.Package, error) {
 				Risk: "R2",
 			},
 		)
+		if stateProfile == "guarded" {
+			suspend := fmt.Sprintf("SuspendEntity%d", i)
+			resume := fmt.Sprintf("ResumeEntity%d", i)
+			pkg.Capabilities = append(pkg.Capabilities,
+				kernel.Capability{ID: "entity" + fmt.Sprint(i) + ".suspend", Environments: []string{"business", "human"}},
+				kernel.Capability{ID: "entity" + fmt.Sprint(i) + ".resume", Environments: []string{"business", "human"}},
+			)
+			pkg.Commands = append(pkg.Commands,
+				kernel.Command{
+					Name: suspend, Entity: entity, From: []string{"active"}, To: "suspended",
+					Permission: "entity" + fmt.Sprint(i) + ".suspend", Capability: "entity" + fmt.Sprint(i) + ".suspend", Risk: "R2",
+				},
+				kernel.Command{
+					Name: resume, Entity: entity, From: []string{"suspended"}, To: "active",
+					Permission: "entity" + fmt.Sprint(i) + ".resume", Capability: "entity" + fmt.Sprint(i) + ".resume", Risk: "R2",
+				},
+			)
+		}
 		pkg.Metrics = append(pkg.Metrics, kernel.Metric{
 			ID: fmt.Sprintf("entity%d_throughput", i), Name: fmt.Sprintf("Entity%d throughput", i), Unit: "count", Target: 100,
 		})
@@ -113,12 +155,53 @@ func Generate(opts Options) (kernel.Package, error) {
 			ID: fmt.Sprintf("entity%d_activated", i), Name: "entity activated", Entity: entity,
 			Command: activate, Type: "Entity.Activated", RequiredFields: []string{"amount"},
 		})
+		if stateProfile == "guarded" {
+			suspend := fmt.Sprintf("SuspendEntity%d", i)
+			resume := fmt.Sprintf("ResumeEntity%d", i)
+			pkg.Events = append(pkg.Events,
+				kernel.EventContract{
+					ID: fmt.Sprintf("entity%d_suspended", i), Name: "entity suspended", Entity: entity,
+					Command: suspend, Type: "Entity.Suspended", RequiredFields: []string{"name"},
+				},
+				kernel.EventContract{
+					ID: fmt.Sprintf("entity%d_resumed", i), Name: "entity resumed", Entity: entity,
+					Command: resume, Type: "Entity.Resumed", RequiredFields: []string{"name"},
+				},
+			)
+		}
 	}
 	for i := 0; i+1 < entityCount; i++ {
 		pkg.Relations = append(pkg.Relations, kernel.Relation{
 			Name: fmt.Sprintf("entity%d_links_entity%d", i, i+1),
 			From: fmt.Sprintf("Entity%d", i), To: fmt.Sprintf("Entity%d", i+1), Cardinality: "many",
 		})
+	}
+	switch topology {
+	case "ring":
+		if entityCount > 2 {
+			pkg.Relations = append(pkg.Relations, kernel.Relation{
+				Name: fmt.Sprintf("entity%d_links_entity%d", entityCount-1, 0),
+				From: fmt.Sprintf("Entity%d", entityCount-1), To: "Entity0", Cardinality: "many",
+			})
+		}
+	case "star":
+		pkg.Relations = nil
+		for i := 1; i < entityCount; i++ {
+			pkg.Relations = append(pkg.Relations, kernel.Relation{
+				Name: fmt.Sprintf("entity0_links_entity%d", i),
+				From: "Entity0", To: fmt.Sprintf("Entity%d", i), Cardinality: "many",
+			})
+		}
+	case "mesh":
+		pkg.Relations = nil
+		for i := 0; i < entityCount; i++ {
+			for j := i + 1; j < entityCount; j++ {
+				pkg.Relations = append(pkg.Relations, kernel.Relation{
+					Name: fmt.Sprintf("entity%d_links_entity%d", i, j),
+					From: fmt.Sprintf("Entity%d", i), To: fmt.Sprintf("Entity%d", j), Cardinality: "many",
+				})
+			}
+		}
 	}
 	if entityCount == 1 {
 		pkg.Relations = append(pkg.Relations, kernel.Relation{
@@ -153,21 +236,32 @@ func Generate(opts Options) (kernel.Package, error) {
 		workspaceID := fmt.Sprintf("workspace_entity%d", i)
 		activate := fmt.Sprintf("ActivateEntity%d", i)
 		closeCmd := fmt.Sprintf("CloseEntity%d", i)
+		actions := []kernel.WorkspaceAction{
+			{Name: activate, Permission: "entity" + fmt.Sprint(i) + ".activate"},
+			{Name: closeCmd, Permission: "entity" + fmt.Sprint(i) + ".close"},
+		}
+		actionNames := []string{activate, closeCmd}
+		if stateProfile == "guarded" {
+			suspend := fmt.Sprintf("SuspendEntity%d", i)
+			resume := fmt.Sprintf("ResumeEntity%d", i)
+			actions = append(actions,
+				kernel.WorkspaceAction{Name: suspend, Permission: "entity" + fmt.Sprint(i) + ".suspend"},
+				kernel.WorkspaceAction{Name: resume, Permission: "entity" + fmt.Sprint(i) + ".resume"},
+			)
+			actionNames = append(actionNames, suspend, resume)
+		}
 		pkg.Workspaces = append(pkg.Workspaces, kernel.Workspace{
 			ID: workspaceID, Name: fmt.Sprintf("Entity%d workspace", i), Kind: workspaceKind(i + kindOffset),
 			Entity: entity, Roles: []string{"operator", "manager"},
-			Fields: []string{"name", "amount", "state"},
-			Actions: []kernel.WorkspaceAction{
-				{Name: activate, Permission: "entity" + fmt.Sprint(i) + ".activate"},
-				{Name: closeCmd, Permission: "entity" + fmt.Sprint(i) + ".close"},
-			},
+			Fields:  []string{"name", "amount", "state"},
+			Actions: actions,
 			Sections: []kernel.WorkspaceSection{
 				{ID: "list", Title: "Records", Type: "list", Fields: []string{"name", "amount", "state"}},
 				{ID: "detail", Title: "Record", Type: "detail", Fields: []string{"name", "amount", "state"}},
 				{ID: "form", Title: "Edit", Type: "form", Fields: []string{"name", "amount"}},
 				{ID: "metric", Title: "Metric", Type: "metric"},
 				{ID: "timeline", Title: "Timeline", Type: "timeline"},
-				{ID: "actions", Title: "Actions", Type: "actions", Actions: []string{activate, closeCmd}},
+				{ID: "actions", Title: "Actions", Type: "actions", Actions: actionNames},
 			},
 		})
 		pkg.Activities = append(pkg.Activities, kernel.Activity{

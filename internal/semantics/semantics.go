@@ -7,9 +7,12 @@ package semantics
 import (
 	"errors"
 	"fmt"
+	"sort"
+	"strings"
 	"sync"
 	"time"
 
+	"eoi/internal/erlref"
 	"eoi/internal/kernel"
 )
 
@@ -18,6 +21,7 @@ var (
 	ErrTransition = errors.New("semantics: invalid transition")
 	ErrValidation = errors.New("semantics: validation failed")
 	ErrRule       = errors.New("semantics: rule rejected")
+	ErrContract   = errors.New("semantics: event contract violated")
 )
 
 // Actor is the minimal principal shape needed by the deterministic semantics.
@@ -126,13 +130,21 @@ func (m *Machine) Execute(tenantID, typeName, id, command string, actor Actor, s
 	}
 
 	ctx := ruleContext(inst, cmd, actor, supplied)
-	if err := m.pkg.EvaluateRuntimeRules(typeName, command, ctx); err != nil {
+	if err := evaluateRules(m.pkg, typeName, command, ctx); err != nil {
 		step := Step{
 			Op: "execute", Entity: typeName, ID: id, Command: command,
 			From: inst.State, State: inst.State, Error: err.Error(), Sequence: len(m.steps) + 1,
 		}
 		m.steps = append(m.steps, step)
 		return nil, step, fmt.Errorf("%w: %w", ErrRule, err)
+	}
+	if err := m.pkg.ValidateEventContract(typeName, command, eventFields(inst, supplied), evidenceProvided(supplied)); err != nil {
+		step := Step{
+			Op: "execute", Entity: typeName, ID: id, Command: command,
+			From: inst.State, State: inst.State, Error: err.Error(), Sequence: len(m.steps) + 1,
+		}
+		m.steps = append(m.steps, step)
+		return nil, step, fmt.Errorf("%w: %w", ErrContract, err)
 	}
 
 	from := inst.State
@@ -205,6 +217,126 @@ func ruleContext(inst *Instance, cmd kernel.Command, actor Actor, supplied map[s
 		ctx[key] = value
 	}
 	return ctx
+}
+
+func eventFields(inst *Instance, supplied map[string]any) map[string]any {
+	fields := cloneMap(inst.Attributes)
+	if extra, ok := supplied["self"].(map[string]any); ok {
+		for key, value := range extra {
+			fields[key] = value
+		}
+	}
+	if command, ok := supplied["command"].(map[string]any); ok {
+		for key, value := range command {
+			fields[key] = value
+		}
+	}
+	return fields
+}
+
+func evidenceProvided(supplied map[string]any) bool {
+	if evidencePresent(supplied["evidence"]) {
+		return true
+	}
+	if command, ok := supplied["command"].(map[string]any); ok {
+		return evidencePresent(command["evidence"])
+	}
+	return false
+}
+
+func evidencePresent(value any) bool {
+	switch v := value.(type) {
+	case nil:
+		return false
+	case string:
+		return v != ""
+	case []any:
+		return len(v) > 0
+	case []string:
+		return len(v) > 0
+	case map[string]any:
+		return len(v) > 0
+	default:
+		return true
+	}
+}
+
+type ruleViolation struct {
+	id, entity, command, message string
+}
+
+func (v *ruleViolation) Error() string {
+	message := v.message
+	if message == "" {
+		message = "model rule rejected the operation"
+	}
+	return fmt.Sprintf("rule %s: %s", v.id, message)
+}
+
+// evaluateRules is the reference rule evaluator. It deliberately uses
+// erlref rather than kernel.EvaluateRuntimeRules so a bug in the production
+// ERL evaluator cannot hide itself by being shared with the oracle.
+func evaluateRules(pkg kernel.Package, entity, command string, ctx map[string]any) error {
+	if e, ok := pkg.Entity(entity); ok {
+		for i, constraint := range e.Constraints {
+			pass, err := erlref.Eval(constraint, ctx)
+			if err != nil {
+				return &ruleViolation{id: fmt.Sprintf("%s.constraint[%d]", entity, i), entity: entity, command: command, message: err.Error()}
+			}
+			if !pass {
+				return &ruleViolation{id: fmt.Sprintf("%s.constraint[%d]", entity, i), entity: entity, command: command, message: constraint}
+			}
+		}
+	}
+	if cmd, ok := pkg.Command(entity, command); ok {
+		for i, pre := range cmd.Preconditions {
+			pass, err := erlref.Eval(pre, ctx)
+			if err != nil {
+				return &ruleViolation{id: fmt.Sprintf("%s.precondition[%d]", command, i), entity: entity, command: command, message: err.Error()}
+			}
+			if !pass {
+				return &ruleViolation{id: fmt.Sprintf("%s.precondition[%d]", command, i), entity: entity, command: command, message: pre}
+			}
+		}
+	}
+	rules := make([]kernel.Rule, 0, len(pkg.Rules))
+	for _, rule := range pkg.Rules {
+		if rule.Entity != "" && rule.Entity != entity {
+			continue
+		}
+		if rule.Command != "" && rule.Command != command {
+			continue
+		}
+		rules = append(rules, rule)
+	}
+	sort.SliceStable(rules, func(i, j int) bool { return rules[i].Priority > rules[j].Priority })
+	for _, rule := range rules {
+		effect := strings.TrimSpace(rule.Effect)
+		if effect == "" {
+			effect = "deny"
+		}
+		pass, err := erlref.Eval(rule.Expression, ctx)
+		if err != nil {
+			return &ruleViolation{id: rule.ID, entity: entity, command: command, message: err.Error()}
+		}
+		violated := false
+		switch effect {
+		case "deny":
+			violated = pass
+		case "allow", "require":
+			violated = !pass
+		default:
+			violated = true
+		}
+		if violated {
+			message := rule.Message
+			if message == "" {
+				message = rule.Expression
+			}
+			return &ruleViolation{id: rule.ID, entity: entity, command: command, message: message}
+		}
+	}
+	return nil
 }
 
 func instanceKey(tenantID, typeName, id string) string {

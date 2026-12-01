@@ -130,13 +130,3 @@ func Check(pkg kernel.Package) Report {
 	}
 	return report
 }
-
-func CheckFile(path string) (Report, error) {
-	compiled, err := model.Load(path)
-	if err != nil {
-		return Report{PackageID: path, Findings: []Finding{{
-			Code: "load.failed", Severity: Error, Message: err.Error(),
-		}}}, err
-	}
-	return Check(compiled.Package), nil
-}

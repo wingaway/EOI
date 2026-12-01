@@ -110,26 +110,38 @@ go run ./cmd/eoi-core project \
 
 会生成一个自包含的、角色限定的操作台。它不是 EOI 的「管理后台」，而是**自指模型的一个像**。
 
-## 6. 验证
+## 6. 验证与证明
 
-编译与验证：
+编译、静态验证与可执行证明：
 
 ```bash
 go test ./internal/model -run SelfModel -count=1 -v
 go run ./cmd/eoi-core verify -pack spec/self-model.json
+go run ./cmd/eoi-core verify -pack spec/self-model.json \
+  -script spec/self-model.script.json -strict -witness artifacts/self-proof.json
 ```
 
-`verify` 当前对自指模型返回零个 error、零个 warning：命令都有权限与能力，14 个命令都有事件契约，6 个实体都有投影，目标引用的度量都已声明。
+`verify` 对自指模型返回零个 error、零个 warning：命令都有权限与能力，14 个命令都有事件契约，6 个实体都有投影，目标引用的度量都已声明。
+
+脚本 `spec/self-model.script.json` 创建一个 `ModelPackage`，依次执行 `CompilePackage` 与 `PublishPackage`，并断言终态为 `compiled` / `published`。证明器同时运行：
+
+- `internal/semantics` 参考解释器；
+- `internal/runtime` 内存生产运行时；
+- 独立的 `internal/erlref` 规则求值器。
+
+它输出逐步 witness（`create` / `execute` 的参考结果、runtime 结果、状态与是否一致），并检查 `I7.script-determinism` 与 `I8.trace-equivalence`。`-strict` 下 `unchecked` 也算失败，因此“没有跑过”不会被误报为“通过”。
+
+参考解释器不做授权或审批判定；证明脚本证明生命周期、规则与事件契约，不证明 Grant 链或审批链。后者由投影执行器和 EEP 治理路径验收。
 
 零 warning 只说明当前静态检查通过，不证明事件流、规则覆盖或 EOM 已经闭合。自指模型的价值，是让「哪些已经闭合、哪些还没有」变成可运行的检查结果，而不是一句架构宣言。
 
 ## 7. 已知限制
 
 1. **没有 EOM**：`eom` 为 `null`。自指模型目前只覆盖包、变更、执行、能力、证据与验证，不覆盖完整的企业本体映射。生成器也不会伪造一个不自洽的 EOM。
-2. **事件覆盖是结构性的，不是生产级的**：14 个命令都有事件契约，但 `verify` 只检查契约字段是否存在，不检查真实事件流是否按契约产生。后者属于运行时验收。
+2. **事件契约是执行路径的一部分，但不是生产事件总线验收**：三条执行路径都会拒绝缺失字段/证据；真实事件投递、重放与归档仍由 PG/审计层验收。
 3. **规则覆盖仍然有限**：事件、权限与工作空间已经声明，但变更审批、执行授权、证据保留等治理规则大多仍在治理层，尚未全部进入模型。
 4. **自指不等于自举**：模型能描述自己的编译与验证，不代表它能自动生成自己的下一个版本。自举需要变更集、审批与迁移，属于演化闭包，不属于自指闭包。
-5. **投影是只读的**：通用投影渲染器展示模型声明的字段、动作与分区，但不连接执行后端。动作按钮只显示权限与审批要求，不直接产生写入。
+5. **投影执行是绑定级的，不是浏览器内运行时**：HTML 携带与 CLI 相同的 `CommandBinding`，但浏览器不直接执行状态转移；受治理执行通过 `eoi-core project -execute` 进入确定性 runtime。
 
 这些限制不应被隐藏。一个形式系统的诚实之处，不在于它声称自己闭合，而在于它能精确指出自己尚未闭合的位置。
 
@@ -137,9 +149,12 @@ go run ./cmd/eoi-core verify -pack spec/self-model.json
 
 ```bash
 go test ./internal/model -run SelfModel -count=1 -v
-go test ./internal/semantics ./internal/generator ./internal/verify ./internal/projection -count=1
-go run ./cmd/eoi-core verify -pack spec/self-model.json
+go test ./internal/erl ./internal/erlref ./internal/semantics ./internal/generator ./internal/verify ./internal/projection -count=1
+go run ./cmd/eoi-core verify -pack spec/self-model.json -script spec/self-model.script.json -strict
 go run ./cmd/eoi-core project -pack spec/self-model.json -role architect -out artifacts/self-projection.html
+go run ./cmd/eoi-core project -pack spec/self-model.json -workspace self_model_workspace \
+  -id self-proof -execute CompilePackage -attrs '{"name":"eoi","version":"1.0.0","digest":"sha256:proof"}' \
+  -grant eoi.model.compile
 ```
 
-最后一条命令的产物是一个 HTML 文件；它不连接数据库，不伪造业务数据，只展示模型声明的字段、动作与分区。
+最后两条命令的产物分别是只读投影 HTML 与一次受治理执行。它们不连接数据库，不伪造业务数据；投影展示模型声明的字段、动作与分区，执行则经过 Grant、规则和事件契约。高风险命令（例如 `PublishPackage`）还必须传 `-approval <id>`，否则执行器在状态改变前拒绝。

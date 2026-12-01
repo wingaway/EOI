@@ -17,7 +17,7 @@ This directory contains the English design series and the complete Chinese archi
 | [08 · Technology stack and engineering](en/08-tech-stack-and-engineering.md) | Language boundaries, modular monolith, data, configuration, non-goals | Tech leads |
 | [09 · Roadmap and open questions](en/09-roadmap-and-open-questions.md) | Management gates, stages, metrics, anti-patterns, open questions | Decision makers |
 | [10 · Product architecture blueprint](en/10-product-architecture-blueprint.md) | Seven product layers, eight module groups, dependencies, MVP | Product, architecture, engineering |
-| [12 · Rule expression language](en/12-rule-expression-language.md) | ERL/1.0 syntax, types, paths, three-valued logic, errors | Architects, backend |
+| [12 · Rule expression language](en/12-rule-expression-language.md) | ERL/1.0 implemented subset: syntax, types, paths, two-valued null semantics, errors | Architects, backend |
 | [13 · Unified security architecture](en/13-unified-security-architecture.md) | Eight defense lines, control plane, enforcement, resilience | Architects, security |
 | [14 · Security and governance specification](en/14-security-and-governance-spec.md) | Identity, policy, grant, risk, delegation, APIs and invariants | Architects, security, backend |
 | [15 · Semantic closure](en/15-semantic-closure.md) | Seven semantic gaps: executable EOM, change sets, capability strategy, dynamic orchestration, AI privacy, multi-org/device/data, model-driven experience | Architects, backend, product |
@@ -32,13 +32,19 @@ The formal contract lives outside the narrative series:
 | [Semantics](../spec/semantics.md) | Executable subset, transitions, rules, events, evolution, projection, error taxonomy |
 | [Self-model](../spec/self-model.md) | EOI described, compiled, verified and projected by EOI |
 | [`self-model.json`](../spec/self-model.json) | Executable self-model package |
+| [`self-model.script.json`](../spec/self-model.script.json) | Proof script executed by the reference interpreter and the in-memory runtime |
 
 Verification entry points:
 
 ```bash
+go run ./cmd/eoi-core verify -list-invariants
 go run ./cmd/eoi-core verify -all
+go run ./cmd/eoi-core verify -pack spec/self-model.json \
+  -script spec/self-model.script.json -strict -witness artifacts/self-proof.json
 go run ./cmd/eoi-core project -pack spec/self-model.json -role architect -out artifacts/self-projection.html
 ```
+
+`verify` reports invariants I1–I8: compilation, authority, event contracts, projection, goal accountability, ERL differential, script determinism and reference/runtime trace equivalence. A check that was not executed is `unchecked`, never silently `pass`; `-strict` turns warnings and unchecked invariants into failures.
 
 
 ## Chinese archive
@@ -49,7 +55,7 @@ The Chinese originals are in [`zh/`](zh/). They include:
 - the historical system replanning and execution reports `30`–`49` remain in git history but are not part of the current public archive;
 - the original Chinese README.
 
-The Chinese archive preserves the design history, including status reports and acceptance evidence. The English series is the maintained international entry point. Where the two differ in emphasis, the English document describes the current architecture; the Chinese original records how it evolved.
+The Chinese archive preserves the foundational design series. Historical status and acceptance evidence (`30`–`49`) remains in git history but is not maintained in the current tree. The English series is the maintained international entry point. Where the two differ in emphasis, the English document describes the current architecture; the Chinese original records how it evolved.
 
 ## Reading paths
 
@@ -76,6 +82,6 @@ The Chinese archive preserves the design history, including status reports and a
 ## Documentation conventions
 
 - English documents use ASCII identifiers and fenced code blocks for schemas and examples.
-- Chinese originals are not edited to match the English edition; they are the historical record.
+- Chinese originals are preserved as a historical archive and are not maintained against the English edition; obvious contradictions carry an archive banner.
 - Cross-document references use section numbers from the English series.
 - Status claims must cite a test, a gate result or a runbook; a design statement is not evidence of implementation.
