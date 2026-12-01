@@ -1,6 +1,7 @@
 package eep
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -11,6 +12,8 @@ import (
 	"time"
 
 	"eoi/internal/governance"
+	"eoi/internal/kernel"
+	"eoi/internal/model"
 	"eoi/internal/risk"
 	"eoi/internal/runtime"
 )
@@ -60,9 +63,11 @@ type Grant struct {
 	IssuerID          string       `json:"issuer_id"`
 	AuthorizerID      string       `json:"authorizer_id,omitempty"`
 	Capability        string       `json:"capability"`
+	Command           string       `json:"command"`
 	EntityType        string       `json:"entity_type"`
 	EntityID          string       `json:"entity_id"`
 	Permission        string       `json:"permission"`
+	ModelVersion      string       `json:"model_version,omitempty"`
 	Risk              string       `json:"risk"`
 	RiskClass         string       `json:"risk_class,omitempty"`
 	RiskReasons       []string     `json:"risk_reasons,omitempty"`
@@ -86,20 +91,21 @@ type Grant struct {
 }
 
 type Request struct {
-	ID          string
-	TenantID    string
-	Actor       governance.Identity
-	RequesterID string
-	GrantID     string
-	Capability  string
-	EntityType  string
-	EntityID    string
-	Command     string
-	OrgNodeID   string
-	Environment string
-	DataClasses []string
-	AmountCents int64
-	Attributes  map[string]any
+	ID           string
+	TenantID     string
+	Actor        governance.Identity
+	RequesterID  string
+	GrantID      string
+	Capability   string
+	EntityType   string
+	EntityID     string
+	Command      string
+	ModelVersion string
+	OrgNodeID    string
+	Environment  string
+	DataClasses  []string
+	AmountCents  int64
+	Attributes   map[string]any
 }
 
 type Accountability struct {
@@ -109,7 +115,9 @@ type Accountability struct {
 	OwnerID      string
 	GrantID      string
 	Capability   string
+	Command      string
 	Permission   string
+	ModelVersion string
 }
 
 type Result struct {
@@ -160,6 +168,40 @@ func (s *Service) SetGrantSigningKey(keyID string, secret []byte) {
 	s.grantSecret = append([]byte(nil), secret...)
 }
 
+func bindGrantCommand(c *model.Compiled, g *Grant) (kernel.Command, error) {
+	if c == nil {
+		return kernel.Command{}, fmt.Errorf("%w: active model is required", ErrPolicy)
+	}
+	matches := []kernel.Command{}
+	for _, cmd := range c.Package.Commands {
+		if cmd.Entity != g.EntityType || cmd.Capability != g.Capability || cmd.Permission != g.Permission {
+			continue
+		}
+		if g.Command != "" && cmd.Name != g.Command {
+			continue
+		}
+		matches = append(matches, cmd)
+	}
+	if g.Permission == "entity.write" && (g.Command == "UpdateAttributes" || (g.Command == "" && len(matches) == 0)) && (g.Capability == "" || g.Capability == "entity.update") {
+		matches = append(matches, kernel.Command{Name: "UpdateAttributes", Entity: g.EntityType, Capability: "entity.update",
+			Permission: "entity.write", Risk: "R2", From: []string{"*"}, To: "*"})
+	}
+	if len(matches) != 1 {
+		return kernel.Command{}, fmt.Errorf("%w: grant must name exactly one command on %s", ErrPolicy, g.EntityType)
+	}
+	g.Command = matches[0].Name
+	g.Capability = matches[0].Capability
+	g.Permission = matches[0].Permission
+	g.Risk = matches[0].Risk
+	if g.ModelVersion == "" {
+		g.ModelVersion = c.Package.Version
+	}
+	if g.ModelVersion != c.Package.Version {
+		return kernel.Command{}, fmt.Errorf("%w: grant model version %s is not active %s", ErrGrantScope, g.ModelVersion, c.Package.Version)
+	}
+	return matches[0], nil
+}
+
 func (s *Service) IssueGrant(actor governance.Identity, g Grant) (*Grant, error) {
 	if actor.ID == "" || actor.TenantID == "" || actor.Kind == "" {
 		return nil, fmt.Errorf("%w: actor identity is required", ErrPolicy)
@@ -202,7 +244,18 @@ func (s *Service) IssueGrant(actor governance.Identity, g Grant) (*Grant, error)
 	if g.Limits.MaxCalls <= 0 {
 		g.Limits.MaxCalls = g.MaxCalls
 	}
-	assessment := risk.Classify(g.Risk, g.Scope.AmountCents, g.ActorKind, g.Scope.DataClasses, false)
+	compiled, err := s.rt.Compiled(g.TenantID)
+	if err != nil {
+		return nil, err
+	}
+	cmd, err := bindGrantCommand(compiled, &g)
+	if err != nil {
+		return nil, err
+	}
+	if g.Risk == "" {
+		g.Risk = cmd.Risk
+	}
+	assessment := risk.Classify(cmd.Risk, g.Scope.AmountCents, g.ActorKind, g.Scope.DataClasses, cmd.RequiresApproval)
 	if g.RiskClass == "" {
 		g.RiskClass = assessment.Class
 	}
@@ -276,7 +329,28 @@ func (s *Service) Execute(req Request) (res *Result, err error) {
 		s.audit.Append(governance.AuditEntry{TenantID: req.TenantID, ActorID: req.Actor.ID, Action: "execute", Subject: req.ID, Result: "denied:scope"})
 		return nil, fmt.Errorf("%w: grant %s", ErrGrantScope, g.ID)
 	}
+	compiled, err := s.rt.Compiled(req.TenantID)
+	if err != nil {
+		return nil, err
+	}
+	cmd, ok := compiled.Package.Command(req.EntityType, req.Command)
+	if !ok {
+		return nil, fmt.Errorf("%w: command %s on %s", runtime.ErrTransition, req.Command, req.EntityType)
+	}
+	if g.Command != req.Command || g.Capability != cmd.Capability || g.Permission != cmd.Permission {
+		s.audit.Append(governance.AuditEntry{TenantID: req.TenantID, ActorID: req.Actor.ID, Action: "execute", Subject: req.ID, Result: "denied:command-binding"})
+		return nil, fmt.Errorf("%w: grant %s is bound to %s", ErrGrantScope, g.ID, g.Command)
+	}
+	if g.ModelVersion != "" && g.ModelVersion != compiled.Package.Version {
+		return nil, fmt.Errorf("%w: grant model %s is not active %s", ErrGrantScope, g.ModelVersion, compiled.Package.Version)
+	}
+	if g.Risk != "" && !risk.AtLeast(effectiveGrantRisk(*g), cmd.Risk) {
+		return nil, fmt.Errorf("%w: execution command %s is %s but grant is %s", ErrRisk, cmd.Name, cmd.Risk, effectiveGrantRisk(*g))
+	}
 	now := time.Now().UTC()
+	if g.RevokedAt != nil {
+		return nil, fmt.Errorf("%w: grant %s was revoked at %s", ErrGrantExpired, g.ID, g.RevokedAt.Format(time.RFC3339))
+	}
 	if !g.NotBefore.IsZero() && now.Before(g.NotBefore) {
 		return nil, fmt.Errorf("%w: grant %s is not valid yet", ErrGrantExpired, g.ID)
 	}
@@ -332,7 +406,7 @@ func (s *Service) Execute(req Request) (res *Result, err error) {
 		State: inst.State, Event: ev,
 		Accountability: Accountability{
 			RequesterID: req.RequesterID, ActorID: req.Actor.ID, AuthorizerID: g.AuthorizerID, OwnerID: g.OwnerID,
-			GrantID: g.ID, Capability: g.Capability, Permission: g.Permission,
+			GrantID: g.ID, Capability: g.Capability, Command: cmd.Name, Permission: g.Permission, ModelVersion: g.ModelVersion,
 		},
 		At: time.Now().UTC(),
 	}
@@ -356,7 +430,7 @@ func (s *Service) recordSuccessSession(req Request, g *Grant, res *Result) strin
 		RequesterID: req.RequesterID, ActorID: req.Actor.ID, AuthorizerID: g.AuthorizerID,
 		OwnerID: g.OwnerID, AdapterKind: kind,
 		Capability: req.Capability, EntityType: req.EntityType, EntityID: req.EntityID,
-		Command: req.Command, Status: SessionRequested, State: res.State,
+		Command: req.Command, ModelVersion: g.ModelVersion, Status: SessionRequested, State: res.State,
 		CreatedAt: now, UpdatedAt: now,
 	}
 	sess.Events = []Event{{Seq: 1, Type: SessionRequested, Detail: req.ID, At: now}}
@@ -485,6 +559,50 @@ func (s *Service) Grant(tenantID, id string) (*Grant, error) {
 		return nil, fmt.Errorf("%w: %s", ErrNoGrant, id)
 	}
 	return g, nil
+}
+
+func (s *Service) ListGrants(ctx context.Context, tenantID, entityType, entityID string, limit int) ([]Grant, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := []Grant{}
+	for _, g := range s.grants {
+		if g.TenantID != tenantID {
+			continue
+		}
+		if entityType != "" && g.EntityType != entityType {
+			continue
+		}
+		if entityID != "" && g.EntityID != entityID {
+			continue
+		}
+		out = append(out, *g)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ExpiresAt.After(out[j].ExpiresAt) })
+	if limit > 0 && len(out) > limit {
+		out = out[:limit]
+	}
+	return out, nil
+}
+
+func (s *Service) RevokeGrant(ctx context.Context, tenantID, grantID, actorID, reason string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	g, ok := s.grants[grantKey(tenantID, grantID)]
+	if !ok {
+		return fmt.Errorf("%w: %s", ErrNoGrant, grantID)
+	}
+	if actorID != g.IssuerID && actorID != g.AuthorizerID && actorID != g.OwnerID {
+		return fmt.Errorf("%w: only issuer, authorizer or owner can revoke", ErrGrantScope)
+	}
+	if g.RevokedAt != nil {
+		return nil
+	}
+	now := time.Now().UTC()
+	g.RevokedAt = &now
+	if s.audit != nil {
+		s.audit.Append(governance.AuditEntry{TenantID: tenantID, ActorID: actorID, Action: "grant.revoke", Subject: grantID, Result: reason})
+	}
+	return nil
 }
 
 func grantKey(tenantID, id string) string  { return tenantID + "\x00" + id }

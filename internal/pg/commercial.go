@@ -63,7 +63,7 @@ func (s *Service) ProvisionTenant(ctx context.Context, tenantID, name, planCode 
 	if _, err := s.SetPlan(ctx, tenantID, planCode); err != nil {
 		return err
 	}
-	for _, permission := range []string{"model.read", "entity.read", "entity.write", "grant.issue", "execution.request", "audit.read", "billing.read", "billing.manage", "apikey.manage", "provider.read", "provider.manage"} {
+	for _, permission := range []string{"model.read", "entity.read", "entity.write", "grant.issue", "execution.request", "execution.verify", "audit.read", "billing.read", "billing.manage", "apikey.manage", "provider.read", "provider.manage"} {
 		if err := s.SetRolePermission(ctx, tenantID, "admin", permission); err != nil {
 			return err
 		}

@@ -63,6 +63,7 @@ func GenerateModelSchema(pkg kernel.Package, rolePermissions map[string][]string
 		}
 		schema.Entities[entity.Name] = es
 	}
+	roleIndex := map[string]int{}
 	for _, workspace := range pkg.Workspaces {
 		entity := schema.Entities[workspace.Entity]
 		entity.Workspaces = append(entity.Workspaces, workspace.ID)
@@ -74,21 +75,46 @@ func GenerateModelSchema(pkg kernel.Package, rolePermissions map[string][]string
 			}
 		}
 		for _, role := range workspace.Roles {
-			s := RoleSchema{EntityType: workspace.Entity, Role: role}
-			s.Fields = append([]string{}, fields...)
+			key := workspace.Entity + "\x00" + role
+			idx, found := roleIndex[key]
+			if !found {
+				idx = len(schema.Roles)
+				roleIndex[key] = idx
+				schema.Roles = append(schema.Roles, RoleSchema{EntityType: workspace.Entity, Role: role})
+			}
+			s := &schema.Roles[idx]
+			for _, field := range fields {
+				if !contains(s.Fields, field) {
+					s.Fields = append(s.Fields, field)
+				}
+			}
 			permissions := rolePermissions[role]
 			for _, action := range workspace.Actions {
-				if len(permissions) == 0 || contains(permissions, action.Permission) {
+				if contains(permissions, action.Permission) && !contains(s.Actions, action.Name) {
 					s.Actions = append(s.Actions, action.Name)
 				}
 			}
-			for _, field := range entity.Fields {
-				if !contains(s.Fields, field.Name) {
-					s.HiddenFields = append(s.HiddenFields, field.Name)
+		}
+	}
+	for i := range schema.Roles {
+		entity := schema.Entities[schema.Roles[i].EntityType]
+		schema.Roles[i].HiddenFields = []string{}
+		for _, field := range entity.Fields {
+			if !contains(schema.Roles[i].Fields, field.Name) {
+				schema.Roles[i].HiddenFields = append(schema.Roles[i].HiddenFields, field.Name)
+			}
+		}
+	}
+	for name, entity := range schema.Entities {
+		for i := range entity.Actions {
+			entity.Actions[i].Roles = []string{}
+			for _, role := range schema.Roles {
+				if role.EntityType == name && contains(role.Actions, entity.Actions[i].Name) {
+					entity.Actions[i].Roles = append(entity.Actions[i].Roles, role.Role)
 				}
 			}
-			schema.Roles = append(schema.Roles, s)
 		}
+		schema.Entities[name] = entity
 	}
 	sort.Slice(schema.Roles, func(i, j int) bool {
 		if schema.Roles[i].EntityType != schema.Roles[j].EntityType {

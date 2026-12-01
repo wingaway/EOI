@@ -421,7 +421,26 @@ func (s *Service) GenerateExperienceSchema(ctx context.Context, tenantID string,
 	if !ok || compiled == nil {
 		return nil, fmt.Errorf("no active model for tenant %s", tenantID)
 	}
-	schema := experience.GenerateModelSchema(compiled.Package, map[string][]string{})
+	rolePermissions := map[string][]string{}
+	err := TenantTx(ctx, s.pool, tenantID, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `SELECT role, permission FROM eoi_core.role_permission WHERE tenant_id=$1 ORDER BY role, permission`, tenantID)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var role, permission string
+			if err := rows.Scan(&role, &permission); err != nil {
+				return err
+			}
+			rolePermissions[role] = append(rolePermissions[role], permission)
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		return nil, err
+	}
+	schema := experience.GenerateModelSchema(compiled.Package, rolePermissions)
 	if install {
 		for _, role := range schema.Roles {
 			role.TenantID = tenantID

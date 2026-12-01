@@ -40,7 +40,7 @@ export function renderCase(state) {
           <span class="tag">${esc(c.workspaceId)}</span>
         </div>
         <h1 class="case-title"><span class="id">${esc(c.entityId)}</span></h1>
-        <div class="case-subline">${esc(c.view && c.view.role ? c.view.role : "—")} · ${esc(state.model ? `v${state.model.version}` : "—")} · ${esc(short(state.model ? state.model.digest : "", 12))} ${def.name ? `· ${esc(def.name)}` : ""}</div>
+        <div class="case-subline">${esc(c.view && c.view.role ? c.view.role : "—")} · ${esc(c.entity.model_version ? `model ${c.entity.model_version}` : "model unbound")} ${def.name ? `· ${esc(def.name)}` : ""}</div>
       </div>
       <div class="case-head-actions">
         <button class="btn btn-sm" type="button" data-action="open-evidence">${icon("file")} ${esc(t("case.openEvidence"))}</button>
@@ -172,13 +172,9 @@ function historyItems(state) {
   }));
   const sessions = toArray(c.sessions).map((session) => ({
     at: session.updated_at || session.created_at,
-    text: `${session.command || session.id} · ${session.status || "—"}`
+    text: `${session.command || session.id} · ${session.status || "—"} · ${session.verification_status || "unverified"}`
   }));
-  const audit = toArray(c.audit).map((entry) => ({
-    at: entry.at,
-    text: `${entry.action || "audit"} · ${entry.subject || ""}`
-  }));
-  return [...local, ...sessions, ...audit].filter((item) => item.at).sort((a, b) => new Date(b.at) - new Date(a.at));
+  return [...local, ...sessions].filter((item) => item.at).sort((a, b) => new Date(b.at) - new Date(a.at));
 }
 
 function skeletonBlock() {

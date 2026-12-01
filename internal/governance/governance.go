@@ -203,12 +203,12 @@ func (e *Engine) Decide(id Identity, permission string) Decision {
 }
 
 type Approval struct {
-	ID         string
-	TenantID   string
-	Subject    string
-	Permission string
-	ApproverID string
-	Approved   bool
+	ID         string `json:"id"`
+	TenantID   string `json:"tenant_id,omitempty"`
+	Subject    string `json:"subject"`
+	Permission string `json:"permission"`
+	ApproverID string `json:"approver_id"`
+	Approved   bool   `json:"approved"`
 }
 
 type ApprovalStore struct {

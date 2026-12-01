@@ -9,6 +9,7 @@ import (
 
 	"eoi/internal/kernel"
 	"eoi/internal/model"
+	"eoi/internal/operating"
 )
 
 type Severity string
@@ -59,8 +60,8 @@ func Check(pkg kernel.Package) Report {
 		} else if !metrics[g.Metric] {
 			report.add("goal.metric_unknown", Warning, "goal %s references metric %s not declared in this package", g.ID, g.Metric)
 		}
-		if g.Owner == "" {
-			report.add("goal.owner_missing", Warning, "goal %s has no accountable owner", g.ID)
+		if !operating.NamedHuman(g.Owner) {
+			report.add("goal.owner_missing", Error, "goal %s must have a named human owner (human:<id>)", g.ID)
 		}
 	}
 

@@ -13,6 +13,12 @@
 
 模型、命令、授权或验证的变更，在对应的投影和交互变得一致之前不算完成。这是 [19 · 全量开发立场](19-全量开发立场.md) 在前端上的推论。
 
+### 1.1 交互边界
+
+工作台是一方直接渲染器，不是 EOI-IL 客户端。它调用受治理的 HTTP API 并渲染记录，不创建、不持久化 [17 · 交互架构](17-交互架构.md) 定义的交互对象，也不暴露 `/intents`、`/contexts`、`/targets`、`/presentations`、`/actions`、`/sessions`、`/participations`、`/events`、`/proactive`、`/feedback`。
+
+因此本文不声称 EOI-IL conformance。直接渲染器是当前诚实边界；[17](17-交互架构.md) 是目标架构，其持久化层仍在 backlog。未来的 EOI-IL 客户端只是同一服务端权威的额外消费者，不替代服务端。
+
 ## 2. 运行拓扑
 
 工作台是 Go 包 `eoi/web`，通过 `//go:embed` 嵌入 `eoi-core` 二进制，并服务在 `/workspace/`。现有 Operator Console 保留在 `/ui/`；`/` 重定向到 `/workspace/`。
@@ -67,7 +73,7 @@ Handler 会：
 
 `Explicit` · `Observed` · `Inferred` · `Imported` · `Standard` · `Contested` · `Confirmed` · `Rejected`。
 
-工作台从实体属性、经营记录、会话、发布和模型差异推导主张。质疑或确认是案例注释，不重写源记录。来源路径和截至时间始终可见。
+工作台从实体记录、按角色投影的工作区字段和绑定到本实体的会话推导主张。质疑或确认是案例注释，不重写源记录。来源路径和截至时间始终可见。
 
 ### 4.2 决定、授权、执行、验证
 
@@ -87,11 +93,11 @@ Handler 会：
 | 镜头 | 问题 | 主要推导材料 |
 |---|---|---|
 | 理解 | 什么是真的、正在发生什么、为什么？ | 关系、主张、证据、实体状态 |
-| 定义 | 这是什么意思、规则是什么？ | 编译实体定义、属性、命令、规则、模型提议 |
+| 定义 | 这是什么意思、规则是什么？ | 编译实体定义、属性、命令、规则、角色 × 命令权限 |
 | 组织 | 目的如何变成协同活动？ | 目标、任务、能力覆盖、活动时间轴 |
-| 执行 | 实际在做什么、什么在阻塞？ | 权威轨、可用命令、EEP 会话 |
+| 执行 | 实际在做什么、什么在阻塞？ | 权威轨、可用命令、EEP 会话、授权列表与撤销 |
 | 评价 | 产生了什么结果、成本与风险？ | 结果指标、护栏、归因、会话、证据 |
-| 演化 | 模型或经营方式应如何改变？ | 发布、模型差异、变更提议、决定/应用 |
+| 演化 | 模型或经营方式应如何改变？ | 实体模型版本绑定、发布状态、指向图谱的提案 |
 
 每个镜头必须：
 
@@ -113,6 +119,8 @@ Handler 会：
 | 命令风险结构 | 已加载命令声明的 `risk`；投影存在时叠加状态可用性 | “无命令”状态；风险是声明，不是评估 |
 | 案例事件时间线 | 案例中带日期的会话、决定与证据 | “无带日期事件”状态 |
 | 会话结果 | EEP 执行会话及其状态 | “无会话”状态 |
+
+执行状态与业务验证必须使用不同视觉语义。蓝色表示执行会话（`requested`、`authorized`、`running`、`succeeded`）；绿色表示模型落地或已验证状态（`verified`、`met`、`completed`）。`succeeded` 且 `verification_status=unverified` 的会话是蓝色，并显示“未验证”，不得渲染成绿色。
 | 能力矩阵 | `/capabilities/map` 的分数与缺口 | 空映射状态；缺口计数保持诚实 |
 | 活动时间轴 | 经营活动和任务 | 空活动；不生成合成条形 |
 | 指标图 | 结果实际值 / 目标 / 护栏 | “无结果”状态 |
@@ -129,14 +137,20 @@ Handler 会：
 工作台实现以下可见生命周期：
 
 ```text
-Draft → Proposed → Decided → Authorized → Executing → Verified / Failed
+Draft → Proposed → Decided → Authorization Pending
+→ Authorized → Executing → Result Pending Verification
+→ Verified / Failed / Rejected / Cancelled
 ```
+
+`Draft`、`Proposed`、`Decided` 是工作台状态，不是持久化的 EEP 会话状态。服务端会话遵循 [04](04-执行协议-EEP.md)：`requested`、`authorized`、`running`、`waiting`、`suspended`、`succeeded`、`failed`、`cancelled`、`rejected`。`Result Pending Verification` 是 `succeeded` 且 `verification_status=unverified` 的会话；只有独立验证人记录 `business_result=met` 或 `not_met` 后才成为 `Verified`。`Verified` 只表示验证发生过，不表示业务目标已达成；业务结果由 `business_result` 字段承载。
 
 - **Draft** 是本地、可逆的，不写入生产模型。
 - **Proposed** 是请求或变更提议，不是批准。
 - **Decided** 是已记录决定，仍可能缺少授权。
-- **Authorized** 需要服务端授权，工作台显示 grant id。
+- **Authorization Pending** 是等待审批或审批人的可见状态，不是授权。
+- **Authorized** 需要绑定当前命令与模型版本的服务端授权，工作台显示 grant id。
 - **Executing** 需要 `POST /execute`，客户端显示服务端会话 id 和状态。
+- **Result Pending Verification** 表示执行成功但业务结果未验证。
 - **Verified / Failed** 来自 EEP 和证据。客户端不会自行把完成的会话提升为已验证业务结果。
 
 按钮不跳过状态。任一步拒绝都保留草稿并显示拒绝原因。
@@ -165,8 +179,9 @@ GET /v1/tenants/{tenant}/workspaces/{workspace}/schema
 GET /v1/tenants/{tenant}/operating
 GET /v1/tenants/{tenant}/operating/goals
 GET /v1/tenants/{tenant}/operating/model-change-proposals
-GET /v1/tenants/{tenant}/eep/sessions
+GET /v1/tenants/{tenant}/eep/sessions?entity_type=&entity_id=&limit=   governance.read | entity.read | execution.request
 GET /v1/tenants/{tenant}/eep/sessions/{session}
+GET /v1/tenants/{tenant}/grants?entity_type=&entity_id=&limit=        grant.issue | execution.request（无 grant.issue 时按 actor/owner 过滤）
 GET /v1/tenants/{tenant}/capabilities/map
 GET /v1/tenants/{tenant}/data/lineage
 GET /v1/tenants/{tenant}/audit
@@ -181,9 +196,14 @@ GET /v1/tenants/{tenant}/experience/role-schemas/{entity}/{role}
 ```text
 POST /v1/tenants/{tenant}/entities                              entity.write
 POST /v1/tenants/{tenant}/grants                                grant.issue
+POST /v1/tenants/{tenant}/grants/{grant}/revoke                 grant.issue + issuer/authorizer/owner
 POST /v1/tenants/{tenant}/execute                               execution.request
-POST /v1/tenants/{tenant}/operating/model-change-proposals/{id}/decide
-POST /v1/tenants/{tenant}/operating/model-change-proposals/{id}/apply
+POST /v1/tenants/{tenant}/eep/sessions/{session}/transition     execution.request
+POST /v1/tenants/{tenant}/eep/sessions/{session}/verify         execution.verify
+POST /v1/tenants/{tenant}/approvals                             governance.manage
+POST /v1/tenants/{tenant}/approvals/{approval}/decide           governance.manage
+POST /v1/tenants/{tenant}/operating/model-change-proposals/{id}/decide   operating.manage
+POST /v1/tenants/{tenant}/operating/model-change-proposals/{id}/apply    operating.manage；只应用已批准补丁
 ```
 
 客户端在 token 模式下发送 `Authorization: Bearer` 与 `X-Tenant-ID`，或在同源会话模式下使用 session cookie，并在配置存在时发送 `X-CSRF-Token`。它不调用绕过 OpenAPI 表面的内部端点。

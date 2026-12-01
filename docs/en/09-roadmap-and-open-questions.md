@@ -1,45 +1,37 @@
 # 09 · Roadmap and Open Questions
 
-**Chinese original:** [../zh/09-演进路线与开放问题.md](../zh/09-演进路线与开放问题.md)
+**Chinese counterpart:** [../zh/09-演进路线与开放问题.md](../zh/09-演进路线与开放问题.md)
 
-EOI is a long-horizon architecture. Its domain loop is complete rather than narrow; the roadmap is organized around management gates, not feature counts.
+EOI is a long-horizon architecture. Its domain loop is complete rather than narrow. Progress is judged by management gates, not by feature counts or staged demos.
 
 ## 1. Four management gates
 
 | Gate | Question | Evidence |
 |---|---|---|
 | **Model gate** | Can the enterprise be described without core code changes? | A new domain pack compiles and runs |
-| **Execution gate** | Can authority, execution and accountability be separated in practice? | Every write has a Grant and an audit trail |
-| **Outcome gate** | Does the system improve a real business outcome? | Before/after metrics on a pilot |
+| **Execution gate** | Can authority, execution and accountability be separated in practice? | Every write has a command-bound Grant, a verification path and an audit trail |
+| **Outcome gate** | Does the system improve a real business outcome? | Before/after metrics with a verified business result |
 | **Evolution gate** | Can the model change safely? | Compiled change, canary, rollback |
 
-Passing a demo is not passing a gate.
+Passing a demo, a pilot or a vertical slice is not passing a gate.
 
-## 2. Five stages
+## 2. Development stance
 
-1. **Kernel** — types, compiler, runtime, persistence, audit.
-2. **Closed loop** — one end-to-end domain (Customer-to-Cash) with real commands and evidence.
-3. **Pilot** — one real enterprise, real data, real accountable owner.
-4. **Commercial baseline** — tenancy, billing, OIDC, HA, backup, preflight.
-5. **Adaptive enterprise** — model evolution, capability network, device execution and multi-domain packs.
+EOI does not use MVP stages as proof. The stance in [19 · Full development stance](19-full-development-stance.md) applies: the whole loop is the unit of delivery, and every surface that claims a contract must implement it.
 
-## 3. Current main line and historical delivery chain
+Work proceeds concurrently across five closure areas. They are not permission to ship a partial loop as "done":
 
-### 3.0 Current main line: clinic pilot → production hardening
+1. **Kernel and model** — types, compiler, semantic runtime, immutable packages.
+2. **Authority and execution** — command-bound Grants, model-version binding, EEP sessions, approval and delegation.
+3. **Verification and accountability** — business-result verification, evidence, audit, outcome read models.
+4. **Model evolution** — proposals, compiled change, canary and rollback.
+5. **Interaction and workbench** — model-grounded views, projections and the declared interaction boundary.
 
-The current pilot is a dental clinic operating loop: patient, appointment, treatment plan, consumables, settlement and follow-up. It exercises real PostgreSQL data, read-only connectors, role workspaces and grant-based writes.
+## 3. Reference domain packs
 
-### 3.1 Customer-to-Cash (historical: validate model and transaction)
+Domain packs are evidence of model genericity, not product stages. The current tree carries clinic, manufacturing, retail, equipment-maintenance, sales-order and service-ticket packs. They exercise real PostgreSQL data, read-only connectors, role workspaces and grant-based writes through the same core.
 
-Lead → opportunity → quote → order → fulfillment → invoice → payment → reconciliation. This remains the reference pack for transaction semantics.
-
-### 3.2 Inventory count and replenishment (historical: validate EEP and devices)
-
-Count → discrepancy → replenishment proposal → approval → purchase → receipt. This validated device execution, offline Grants and compensation.
-
-### 3.3 Scenario selection criteria
-
-Choose scenarios with measurable outcomes, real data, an accountable owner, bounded scope and a clear system of record. Avoid scenarios whose main complexity is organizational politics or uncontrolled master data.
+Customer-to-Cash and inventory replenishment remain reference packs for transaction semantics, EEP and device execution. No pack is a pilot gate for the core.
 
 ## 4. Three layers of measurement
 
@@ -47,57 +39,64 @@ Choose scenarios with measurable outcomes, real data, an accountable owner, boun
 - **Operating metrics** — cycle time, throughput, quality, risk, cash impact.
 - **Capability metrics** — maturity, coverage, substitutability, contribution to strategy.
 
-A system that is fast but does not improve an operating metric has not succeeded.
+A system that is fast but does not improve an operating metric has not succeeded. Execution success is not business success; only a verified business result counts as an outcome.
 
 ## 5. Anti-patterns
 
-- “AI writes the ERP” — generation without compilation or accountability.
-- “One universal JSON” — collapsing the three model layers.
-- “Everything microservices” — distribution before boundaries are understood.
-- “Low-code forms” — dynamizing structure but hard-coding behavior and operations.
-- “Agent autonomy first” — execution before authorization and evidence.
-- “Demo equals production” — mistaking a scripted path for a governed system.
+- "AI writes the ERP" — generation without compilation or accountability.
+- "One universal JSON" — collapsing the three model layers.
+- "Everything microservices" — distribution before boundaries are understood.
+- "Low-code forms" — dynamizing structure but hard-coding behavior and operations.
+- "Agent autonomy first" — execution before authorization and evidence.
+- "Demo equals production" — mistaking a scripted path for a governed system.
+- "Pilot equals proof" — treating one customer's data as architectural closure.
 
 ## 6. Open questions
 
 1. How much model change can be automatically migrated without human review?
 2. How should capability quality be priced when providers are heterogeneous?
-3. What is the minimum viable accountability record for a regulated industry?
+3. What is the minimum accountability record for a regulated industry?
 4. How can cross-enterprise capability networks share data without leaking advantage?
 5. When should a module be extracted from the monolith?
 6. How should AI-generated model proposals be evaluated for long-term maintainability?
 7. What is the right unit of model ownership inside a large enterprise?
 8. How can offline device execution remain safe under long disconnection?
 9. How should model licensing and domain-pack markets work?
-10. What evidence is sufficient to declare an agent “trusted” for a risk tier?
+10. What evidence is sufficient to declare an agent "trusted" for a risk tier?
 
 ## 7. Decisions already made
 
 - The core stays industry-agnostic.
 - Models are immutable after publication.
 - AI proposes; deterministic systems validate and execute.
+- Every Grant binds an actor, entity, capability, command and model version.
 - Accountability ends at a named human.
+- Execution success and business verification are separate states.
 - PostgreSQL is the system of record.
 - Native deployment is supported without Docker.
 - English is the default UI language; Chinese is a first-class alternate.
 
-## 8. Next six steps
+## 8. Current closure backlog
 
-1. Stabilize the clinic pilot and publish its evidence.
-2. Complete production preflight and operational runbooks.
-3. Expand the English documentation and developer onboarding.
-4. Harden the model compiler and compatibility analysis.
-5. Improve capability scoring and provider fallback.
-6. Run a second domain pack through the same core without forking it.
+This is a working backlog, not a staged release plan. Items are closed only when code, API, tests and documentation agree.
+
+1. Bind every Grant to one command and one model version; reject legacy ambiguity.
+2. Enforce field-level authorization on every read and write path.
+3. Complete the verification loop: `execution.verify`, verifier separation, business result.
+4. Keep the Case surface scoped to its entity; enterprise context is labeled as context, not case evidence.
+5. Declare the current interaction layer honestly in [20](20-web-workbench.md), or implement the [17](17-interaction-architecture.md) contracts.
+6. Keep OpenAPI and the workbench API list in sync with implemented routes.
+7. Keep domain-pack owners named humans and make goal accountability a blocking invariant.
 
 ## 9. How to tell we are on track
 
 - A new domain pack can be added without touching core business code.
-- Every production write has a Grant, an idempotency key and an audit record.
+- Every production write has a command-bound Grant, an idempotency key and an audit record.
+- A business result cannot be marked met without an independent verifier.
 - A model change can be compiled, canaried, observed and rolled back.
-- Operating metrics improve on a real pilot.
+- The workbench never presents tenant-level data as a Case result.
 - An external developer can run the demo and understand the architecture from the English docs.
 
-## 10. Status (2026-11-30)
+## 10. Status (2026-12-01)
 
-The kernel, compiler, runtime, EEP, capability network, governance, commercial baseline and bilingual UI are implemented and tested. The project is a production-capable foundation, not a complete SaaS: tax/refund automation, self-service tenant signup, HSM adapters, automatic failover and cross-region active-active remain out of scope. See the status reports in `docs/zh/30`–`49` for detailed evidence.
+The kernel, compiler, runtime, EEP, capability network, governance, commercial baseline and bilingual workbench are implemented and tested. The workbench is a first-party model-grounded renderer; it does not claim EOI-IL conformance. Tax/refund automation, self-service tenant signup, HSM adapters, automatic failover and cross-region active-active remain out of scope. Evidence lives in the test suite and acceptance tests in the current tree, not in deleted historical reports.

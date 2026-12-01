@@ -13,6 +13,12 @@ The workbench is the place where the enterprise model becomes inspectable and ac
 
 A change to the model, a command, a grant or a verification is incomplete until the corresponding projection and interaction are coherent. This is the frontend consequence of [19 · Full Development Stance](19-full-development-stance.md).
 
+### 1.1 Interaction boundary
+
+The workbench is a **first-party direct renderer**, not an EOI-IL client. It calls the governed HTTP APIs and renders their records. It does not create or persist the interaction objects defined in [17 · Interaction Architecture](17-interaction-architecture.md), and it does not expose `/intents`, `/contexts`, `/targets`, `/presentations`, `/actions`, `/sessions`, `/participations`, `/events`, `/proactive` or `/feedback`.
+
+This document therefore does not claim EOI-IL conformance. The direct renderer is the honest current boundary; [17](17-interaction-architecture.md) is the target architecture and its persistence layer remains backlog. A future EOI-IL client would be an additional consumer of the same server authority, not a replacement for it.
+
 ## 2. Runtime topology
 
 The workbench is a Go package, `eoi/web`, embedded with `//go:embed` into the `eoi-core` binary and served at `/workspace/`. The existing Operator Console remains at `/ui/`; `/` redirects to `/workspace/`.
@@ -67,7 +73,7 @@ A claim is rendered with one of the epistemic statuses defined in [18 · Interac
 
 `Explicit` · `Observed` · `Inferred` · `Imported` · `Standard` · `Contested` · `Confirmed` · `Rejected`.
 
-The workbench derives claims from entity attributes, operating records, sessions, releases and model diffs. A challenge or confirmation is a case annotation; it does not rewrite the source record. The source path and as-of time remain visible.
+The workbench derives claims from the entity record, the role-projected workspace values, and the sessions bound to this entity. A challenge or confirmation is a case annotation; it does not rewrite the source record. The source path and as-of time remain visible.
 
 ### 4.2 Decision, authorization, execution, verification
 
@@ -87,11 +93,11 @@ A local note is stored under `eoi.workbench.case.{tenant}.{type}.{id}` and is la
 | Lens | Question | Primary derived material |
 |---|---|---|
 | Understand | What is true, what is happening, and why? | Relations, claims, evidence, entity state |
-| Define | What does this mean, and what are the rules? | Compiled entity definition, attributes, commands, rules, model proposals |
+| Define | What does this mean, and what are the rules? | Compiled entity definition, attributes, commands, rules, role × command authority |
 | Organize | How does purpose become coordinated activity? | Goals, tasks, capability coverage, activity timeline |
-| Execute | What is actually being done, and what is blocking it? | Authority rail, available commands, EEP sessions |
+| Execute | What is actually being done, and what is blocking it? | Authority rail, available commands, EEP sessions, grant list and revocation |
 | Evaluate | What outcome, cost and risk resulted? | Outcome bullet, guardrails, attribution, sessions, evidence |
-| Evolve | How should the model or operating way change? | Releases, model diff, change proposals, decide/apply |
+| Evolve | How should the model or operating way change? | Entity model version binding, release state, proposal link to Atlas |
 
 Each lens must:
 
@@ -113,6 +119,8 @@ Every visualization is derived from loaded model or runtime data. An illustratio
 | Command risk profile | Declared `risk` on loaded commands; state availability where projected | "No commands" state; risk is declared, not evaluated |
 | Case event timeline | Dated sessions, decisions and evidence in the case | "No dated events" state |
 | Session outcomes | EEP execution sessions and their status | "No sessions" state |
+
+Execution status and business verification MUST use different visual semantics. Blue marks an execution session (`requested`, `authorized`, `running`, `succeeded`); green marks a model-grounded or verified state (`verified`, `met`, `completed`). A `succeeded` session with `verification_status=unverified` is blue and carries the text "unverified"; it MUST NOT be rendered green.
 | Capability matrix | `/capabilities/map` scores and gaps | Empty map state; gap count stays honest |
 | Activity timeline | Operating activities and tasks | Empty activities; no synthetic bars |
 | Metric bullet | Outcome actual / target / guardrails | "No outcome" state |
@@ -129,14 +137,20 @@ The relationship graph supports drag, zoom, reset and click-to-inspect. Labels m
 The workbench implements the following visible lifecycle:
 
 ```text
-Draft → Proposed → Decided → Authorized → Executing → Verified / Failed
+Draft → Proposed → Decided → Authorization Pending
+→ Authorized → Executing → Result Pending Verification
+→ Verified / Failed / Rejected / Cancelled
 ```
+
+`Draft`, `Proposed` and `Decided` are workbench states. They are not persisted EEP session statuses. The server session follows [04](04-execution-protocol-eep.md): `requested`, `authorized`, `running`, `waiting`, `suspended`, `succeeded`, `failed`, `cancelled`, `rejected`. `Result Pending Verification` is a `succeeded` session with `verification_status=unverified`; it becomes `Verified` only when an independent verifier records `business_result=met` or `not_met`. `Verified` records that verification happened; it does not mean the business goal was met. The `business_result` field carries `met` or `not_met`.
 
 - **Draft** is local and reversible. It is not written to the production model.
 - **Proposed** is a request or a change proposal, not an approval.
 - **Decided** is a recorded decision. It may still lack authorization.
-- **Authorized** requires a server grant. The workbench displays the grant id.
+- **Authorization Pending** is a visible wait for an approval or approver; it is not a grant.
+- **Authorized** requires a server grant bound to this command and model version. The workbench displays the grant id.
 - **Executing** requires `POST /execute`; the client displays the server's session id and status.
+- **Result Pending Verification** means execution succeeded but the business result is unverified.
 - **Verified / Failed** comes from EEP and evidence. The client does not promote a completed session to a verified business outcome by itself.
 
 Buttons do not skip states. A refusal at any step leaves the draft intact and shows the refusal reason.
@@ -165,8 +179,9 @@ GET /v1/tenants/{tenant}/workspaces/{workspace}/schema
 GET /v1/tenants/{tenant}/operating
 GET /v1/tenants/{tenant}/operating/goals
 GET /v1/tenants/{tenant}/operating/model-change-proposals
-GET /v1/tenants/{tenant}/eep/sessions
+GET /v1/tenants/{tenant}/eep/sessions?entity_type=&entity_id=&limit=   governance.read | entity.read | execution.request
 GET /v1/tenants/{tenant}/eep/sessions/{session}
+GET /v1/tenants/{tenant}/grants?entity_type=&entity_id=&limit=        grant.issue | execution.request (actor/owner scoped without grant.issue)
 GET /v1/tenants/{tenant}/capabilities/map
 GET /v1/tenants/{tenant}/data/lineage
 GET /v1/tenants/{tenant}/audit
@@ -181,9 +196,14 @@ Writes:
 ```text
 POST /v1/tenants/{tenant}/entities                              entity.write
 POST /v1/tenants/{tenant}/grants                                grant.issue
+POST /v1/tenants/{tenant}/grants/{grant}/revoke                 grant.issue + issuer/authorizer/owner
 POST /v1/tenants/{tenant}/execute                               execution.request
-POST /v1/tenants/{tenant}/operating/model-change-proposals/{id}/decide
-POST /v1/tenants/{tenant}/operating/model-change-proposals/{id}/apply
+POST /v1/tenants/{tenant}/eep/sessions/{session}/transition     execution.request
+POST /v1/tenants/{tenant}/eep/sessions/{session}/verify         execution.verify
+POST /v1/tenants/{tenant}/approvals                             governance.manage
+POST /v1/tenants/{tenant}/approvals/{approval}/decide           governance.manage
+POST /v1/tenants/{tenant}/operating/model-change-proposals/{id}/decide   operating.manage
+POST /v1/tenants/{tenant}/operating/model-change-proposals/{id}/apply    operating.manage; applies the approved patch only
 ```
 
 The client sends `Authorization: Bearer` plus `X-Tenant-ID` in token mode, or uses the same-origin session cookie and `X-CSRF-Token` when configured. It never calls an internal endpoint that bypasses the OpenAPI surface.

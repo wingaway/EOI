@@ -125,7 +125,7 @@ func TestP8SemanticClosure(t *testing.T) {
 	if !errors.Is(err, eep.ErrSignature) {
 		t.Fatalf("tampered grant = %v, want ErrSignature", err)
 	}
-	sessions, err := svc.EEPSessions(ctx, tenant)
+	sessions, err := svc.EEPSessions(ctx, tenant, "", "", 100)
 	if err != nil {
 		t.Fatal(err)
 	}

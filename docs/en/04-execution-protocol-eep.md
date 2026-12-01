@@ -90,23 +90,28 @@ Four concepts must not be conflated: the **objective** (why), the **task** (what
 
 ## 5. Execution Grant
 
-A Grant is a bounded, time-limited, auditable authorization to execute. Four principles:
+A Grant is a bounded, time-limited, auditable authorization to execute. Five principles:
 
 1. **Least authority** — only the capability, target, scope and duration required.
 2. **Explicit subject and issuer** — who grants, who receives, on whose behalf.
 3. **Non-transitive by default** — delegation requires an explicit chain with remaining limits.
 4. **Execution-time recheck** — a valid Grant at issue time can still be denied if policy, risk or tenant state changes.
+5. **Command and model binding** — a Grant names exactly one command and the active model version that command was resolved from; another command or model version cannot consume it.
 
-Authorization, execution and accountability are separate roles. The authorizer may be a human or a policy service; the executor may be an agent; the accountable owner is always a named human or accountable role.
+Authorization, execution and accountability are separate roles. The authorizer may be a human or a policy service; the executor may be an agent; the accountable owner is always a named human (`human:<id>`).
 
 ## 6. Execution Session
 
-A Session tracks an execution from acceptance to terminal state.
+A Session tracks an execution from request to terminal state. The persisted session status machine is:
 
 ```
-created → accepted → running → (waiting_for_input | paused)
-        → succeeded | failed | canceled | expired | rejected
+requested → authorized → running → (waiting | suspended)
+          → succeeded | failed | cancelled | rejected
 ```
+
+`waiting` and `suspended` return to `running`. Terminal states do not revive; a retry is a new session or an explicitly resumed one, never a silent status edit.
+
+`requested` is a request without a grant. `authorized` means a valid, command-bound Grant exists. `running` is execution in progress. `succeeded` means the technical call and declared task completed; it does **not** mean the business outcome was met. Business verification is a separate state on the same session: `verification_status` is `unverified` after `succeeded` until an independent verifier records `met` or `not_met` through `execution.verify`.
 
 - Every transition is timestamped and attributed.
 - Asynchronous execution is first-class; a Session may wait for a human, an external system or a device.

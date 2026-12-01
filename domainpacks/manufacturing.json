@@ -41,7 +41,7 @@
     {"id": "scrap_rate", "name": "Scrap rate", "unit": "%", "target": 2}
   ],
   "goals": [
-    {"id": "mfg_delivery", "name": "Deliver on time", "owner": "plant-owner", "capability": "mfg.produce", "metric": "throughput", "target": 120}
+    {"id": "mfg_delivery", "name": "Deliver on time", "owner": "human:plant-owner", "capability": "mfg.produce", "metric": "throughput", "target": 120}
   ],
   "events": [
     {"id": "manufacturing.released", "name": "Work order released", "entity": "WorkOrder", "command": "ReleaseWorkOrder", "type": "WorkOrder.Released", "required_fields": ["product_id", "quantity"]},

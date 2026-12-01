@@ -5,6 +5,7 @@ import { sessionStatusBars } from "../charts.js";
 
 export function renderGovernance(state) {
   const g = state.governance;
+  const canDecide = toArray(state.auth && state.auth.permissions).includes("governance.manage");
   return `<div class="view">
     <header class="page-header">
       <div class="page-header-copy">
@@ -18,7 +19,7 @@ export function renderGovernance(state) {
     </header>
     <div class="metric-row">
       ${metric(t("governance.sessions"), g.sessions.length, t("execute.sessions.meta"))}
-      ${metric(t("governance.approvals"), g.approvals.length, t("status.pending"))}
+      ${metric(t("governance.approvals"), `${g.approvals.filter((item) => !item.approved).length} / ${g.approvals.length}`, t("status.pending"))}
       ${metric(t("governance.delegations"), g.delegations.length, t("case.inspector.authority"))}
       ${metric(t("governance.audit"), g.audit.length, t("governance.chain"))}
     </div>
@@ -32,7 +33,7 @@ export function renderGovernance(state) {
       </section>
       <section class="panel">
         <div class="panel-head"><div class="panel-title">${esc(t("governance.approvals"))}</div><div class="panel-meta">${esc(t("governance.actor"))}</div></div>
-        <div class="panel-body">${approvalList(g.approvals)}</div>
+        <div class="panel-body">${approvalList(g.approvals, canDecide)}</div>
       </section>
       <section class="panel">
         <div class="panel-head"><div class="panel-title">${esc(t("governance.delegations"))}</div><div class="panel-meta">${esc(t("case.inspector.authority"))}</div></div>
@@ -53,18 +54,24 @@ function metric(label, value, sub) {
 function sessionList(sessions) {
   const items = toArray(sessions);
   if (!items.length) return emptyState({ mark: "execute", title: t("governance.noSessions") });
-  return `<div class="session-list">${items.slice(0, 12).map((session) => `<div class="session-card">
+  return `<div class="session-list">${items.slice(0, 12).map((session) => {
+    const verified = session.verification_status === "verified";
+    const failed = ["failed", "rejected"].includes(String(session.status));
+    const executionTone = failed ? "rust" : ["requested", "authorized", "running", "succeeded"].includes(String(session.status)) ? "blue" : "";
+    return `<div class="session-card">
     <div class="session-top">
       <span class="session-cmd">${esc(session.command || session.capability || "—")}</span>
-      <span class="tag ${["succeeded", "verified"].includes(String(session.status)) ? "green" : ["failed", "rejected"].includes(String(session.status)) ? "rust" : "amber"}">${esc(session.status || "—")}</span>
+      <span class="tag ${executionTone}">${esc(session.status || "—")}</span>
+      <span class="tag ${verified ? "green" : ""}">${esc(session.verification_status || "unverified")}</span>
       <span class="session-id">${esc(short(session.id, 14))}</span>
     </div>
     <div class="session-meta">${esc(session.actor_id || "—")} · ${esc(session.grant_id ? `grant ${session.grant_id}` : "no grant")} · ${esc(asOf(session.created_at))}</div>
-    <div class="session-meta">${esc(session.execution_status || "")} ${session.verification_status ? `· ${esc(session.verification_status)}` : ""}</div>
-  </div>`).join("")}</div>`;
+    <div class="session-meta">${esc(session.execution_status || "")} ${session.model_version ? `· model ${esc(session.model_version)}` : "· model unbound"}</div>
+  </div>`;
+  }).join("")}</div>`;
 }
 
-function approvalList(approvals) {
+function approvalList(approvals, canDecide = false) {
   const items = toArray(approvals);
   if (!items.length) return emptyState({ mark: "governance", title: t("governance.noApprovals") });
   return `<div class="stack-6">${items.slice(0, 12).map((approval) => `<div class="evidence-item">
@@ -72,6 +79,10 @@ function approvalList(approvals) {
     <div>
       <div class="evidence-title">${esc(approval.subject || approval.id || "approval")}</div>
       <div class="evidence-meta">${esc(approval.permission || "")} · ${esc(approval.approver_id || "")} · ${approval.approved ? t("status.approved") : t("status.pending")}</div>
+      ${approval.approved ? "" : canDecide ? `<div class="row mt-6">
+        <button class="btn btn-sm" type="button" data-action="decide-approval" data-approval="${esc(approval.id)}" data-approved="true">${esc(t("modal.approve"))}</button>
+        <button class="btn btn-sm btn-ghost" type="button" data-action="decide-approval" data-approval="${esc(approval.id)}" data-approved="false">${esc(t("modal.reject"))}</button>
+      </div>` : `<div class="tiny muted mt-6">${esc(t("governance.actor"))}</div>`}
     </div>
   </div>`).join("")}</div>`;
 }

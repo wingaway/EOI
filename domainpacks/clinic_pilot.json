@@ -34,7 +34,7 @@
     {"id": "followup_rate", "name": "Follow-up Rate", "unit": "%", "target": 80}
   ],
   "goals": [
-    {"id": "visit_completion_goal", "name": "Improve visit completion", "owner": "clinic-owner", "capability": "clinic.visit", "metric": "visit_completion", "target": 90}
+    {"id": "visit_completion_goal", "name": "Improve visit completion", "owner": "human:clinic-operations-owner", "capability": "clinic.visit", "metric": "visit_completion", "target": 90}
   ],
   "rules": [
     {"id": "visit_amount_non_negative", "name": "Visit amount must be non-negative", "kind": "constraint", "entity": "ClinicVisit", "expression": "self.amount >= 0", "effect": "require", "message": "visit amount must be non-negative"}

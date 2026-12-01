@@ -38,7 +38,7 @@ var catalog = []InvariantSpec{
 	{ID: "I2.authority", Title: "every command declares permission and capability", Severity: Error},
 	{ID: "I3.event-contract", Title: "every command produces a declared event", Severity: Warning},
 	{ID: "I4.projection", Title: "every entity and action has a model projection", Severity: Warning},
-	{ID: "I5.goal-accountability", Title: "every goal has an owner and metric", Severity: Warning},
+	{ID: "I5.goal-accountability", Title: "every goal has a named human owner and metric", Severity: Error},
 	{ID: "I6.expression-differential", Title: "reference and production ERL agree on the corpus", Severity: Error},
 	{ID: "I7.script-determinism", Title: "a model script produces the same trace twice", Severity: Error},
 	{ID: "I8.trace-equivalence", Title: "reference interpreter and production runtime agree on a script", Severity: Error},

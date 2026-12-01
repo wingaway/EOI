@@ -12,8 +12,8 @@ function blankCase() {
     id: "", entityType: "", entityId: "", workspaceId: "", lens: "understand",
     entity: null, view: null, schema: null, siblings: [], commands: [], entityDef: null,
     claims: [], evidence: [], related: { nodes: [], edges: [] },
-    operating: null, capabilities: null, sessions: [], lineage: null, audit: [],
-    proposals: [], releases: [], diff: null, roleSchema: null,
+    operating: null, capabilities: null, sessions: [], grants: [], roleSchemas: [], lineage: null, audit: [],
+    proposals: [], releases: [], diff: null, roleSchema: null, outcome: null,
     annotations: null, decisions: [], authorizationRequests: [], draft: [],
     selectedRelated: "", selectedClaim: "", loading: false, error: "", loadedAt: "",
     emptyReason: ""
@@ -37,7 +37,7 @@ export const store = {
     workspaceId: "",
     view: "overview",
     case: blankCase(),
-    atlas: { loading: false, error: "", diff: null, capabilities: null },
+    atlas: { loading: false, error: "", diff: null, capabilities: null, proposals: [] },
     governance: { loading: false, error: "", sessions: [], approvals: [], delegations: [], audit: [] },
     overview: { loading: false, error: "", cases: [], signals: [], metrics: {} },
     ui: { lang: "en", toastTone: "ok", detail: "normal", bootError: "" }
@@ -197,7 +197,7 @@ export const store = {
         meta: short(session.id, 12)
       });
     }
-    for (const proposal of proposals.filter((item) => String(item.status).toLowerCase() === "open").slice(0, 3)) {
+    for (const proposal of proposals.filter((item) => String(item.status).toLowerCase() === "proposed").slice(0, 3)) {
       signals.push({
         tone: "warn",
         icon: "evolve",
@@ -208,6 +208,9 @@ export const store = {
     }
     const metrics = {
       objects: cases.length,
+      sampled: true,
+      sampledTypes: Math.min(types.length, 6),
+      sampledPerType: 40,
       commands: toArray(this.state.model.commands).length,
       workspaces: workspaces.length,
       releases: this.state.releases.length,
@@ -245,18 +248,16 @@ export const store = {
       return false;
     }
 
-    const [entityResult, viewResult, schemaResult, operatingResult, capabilitiesResult, sessionsResult, lineageResult, auditResult, proposalsResult, releasesResult, roleSchemaResult] = await Promise.all([
+    const [entityResult, viewResult, schemaResult, operatingResult, capabilitiesResult, sessionsResult, grantsResult, roleSchemaResult, roleSchemasResult] = await Promise.all([
       safe(get(`/entities/${encodeURIComponent(type)}/${encodeURIComponent(resolvedId)}`)),
       safe(get(`/workspaces/${encodeURIComponent(workspace.id)}?entity_id=${encodeURIComponent(resolvedId)}`)),
       safe(get(`/workspaces/${encodeURIComponent(workspace.id)}/schema`)),
       safe(get("/operating")),
       safe(get("/capabilities/map")),
-      safe(get("/eep/sessions")),
-      safe(get("/data/lineage")),
-      safe(get("/audit?limit=40")),
-      safe(get("/operating/model-change-proposals")),
-      safe(get("/model-releases")),
-      safe(get(`/experience/role-schemas/${encodeURIComponent(type)}/${encodeURIComponent((this.state.auth.roles || [])[0] || "operator")}`))
+      safe(get(`/eep/sessions?entity_type=${encodeURIComponent(type)}&entity_id=${encodeURIComponent(resolvedId)}`)),
+      safe(get(`/grants?entity_type=${encodeURIComponent(type)}&entity_id=${encodeURIComponent(resolvedId)}&limit=100`)),
+      safe(get(`/experience/role-schemas/${encodeURIComponent(type)}/${encodeURIComponent((this.state.auth.roles || [])[0] || "operator")}`)),
+      safe(get("/experience/role-schemas"))
     ]);
 
     const entity = entityResult.ok ? entityResult.data : null;
@@ -265,13 +266,21 @@ export const store = {
     const operating = operatingResult.ok ? operatingResult.data : null;
     const capabilities = capabilitiesResult.ok ? capabilitiesResult.data : null;
     const sessions = sessionsResult.ok ? toArray(sessionsResult.data.sessions) : [];
-    const lineage = lineageResult.ok ? lineageResult.data : null;
-    const audit = auditResult.ok ? toArray(auditResult.data.entries) : [];
-    const proposals = proposalsResult.ok ? toArray(proposalsResult.data.proposals) : [];
-    const releases = releasesResult.ok ? toArray(releasesResult.data.releases) : [];
+    const grants = grantsResult.ok ? toArray(grantsResult.data.grants) : [];
     const roleSchema = roleSchemaResult.ok ? roleSchemaResult.data : null;
+    const roleSchemas = roleSchemasResult.ok
+      ? toArray(roleSchemasResult.data.role_schemas || roleSchemasResult.data.roles)
+      : [];
     const entityDef = this.entityDefFor(type);
     const commands = this.commandsFor(type);
+    const allowedNames = new Set(toArray(view && view.actions).map((action) => action.name));
+    const entityState = entity && entity.state;
+    const available = commands.filter((command) => allowedNames.has(command.name));
+    const primaryCommand = (available.find((command) => {
+      const from = toArray(command.from).map((value) => String(value).toLowerCase());
+      if (!from.length) return true;
+      return from.includes("*") || from.includes(String(entityState || "").toLowerCase());
+    }) || {}).name || "";
     const annotations = loadAnnotations(this.state.auth.tenant, type, resolvedId);
     const base = {
       id: `${type}:${resolvedId}`,
@@ -280,17 +289,17 @@ export const store = {
       workspaceId: workspace.id,
       lens: lens || this.state.case.lens || "understand",
       entity, view, schema, siblings, entityDef, commands, operating, capabilities,
-      sessions: sessions.filter((session) => session.entity_id === resolvedId || (!session.entity_id && session.entity_type === type)),
-      lineage, audit, proposals, releases, diff: null, roleSchema,
+      sessions: sessions.filter((session) => session.entity_id === resolvedId && session.entity_type === type),
+      grants, roleSchemas, lineage: null, audit: [], proposals: [], releases: [], diff: null, roleSchema,
       annotations, decisions: annotations.decisions, authorizationRequests: annotations.authRequests,
       draft: annotations.drafts, loading: false, error: entity ? "" : (entityResult.error || ""),
       loadedAt: new Date().toISOString(), emptyReason: entity ? "" : "entity",
       selectedRelated: "", selectedClaim: ""
     };
-    const claims = deriveClaims(base, annotations);
+    const claims = deriveClaims({ ...base, outcome: caseOutcome(base, primaryCommand) }, annotations);
     const evidence = deriveEvidence(base);
     const related = deriveRelations(base, claims, evidence);
-    const withDerived = { ...base, claims, evidence, related };
+    const withDerived = { ...base, outcome: caseOutcome(base, primaryCommand), claims, evidence, related };
     this.patchCase(withDerived);
     return Boolean(entity);
   },
@@ -363,10 +372,9 @@ export const store = {
       kind: "decision"
     };
     annotations.decisions = [record, ...(annotations.decisions || [])].slice(0, 50);
-    annotations.drafts = [record, ...(annotations.drafts || [])].slice(0, 50);
     annotations.history = [...(annotations.history || []), { kind: "decision", id: record.id, at: record.at }].slice(-80);
     saveAnnotations(this.state.auth.tenant, current.entityType, current.entityId, annotations);
-    this.patchCase({ annotations, decisions: annotations.decisions, draft: annotations.drafts });
+    this.patchCase({ annotations, decisions: annotations.decisions });
     return record;
   },
 
@@ -383,10 +391,9 @@ export const store = {
       kind: "authorization"
     };
     annotations.authRequests = [record, ...(annotations.authRequests || [])].slice(0, 50);
-    annotations.drafts = [record, ...(annotations.drafts || [])].slice(0, 50);
     annotations.history = [...(annotations.history || []), { kind: "authorization", id: record.id, status, at: record.at }].slice(-80);
     saveAnnotations(this.state.auth.tenant, current.entityType, current.entityId, annotations);
-    this.patchCase({ annotations, authorizationRequests: annotations.authRequests, draft: annotations.drafts });
+    this.patchCase({ annotations, authorizationRequests: annotations.authRequests });
     return record;
   },
 
@@ -414,8 +421,12 @@ export const store = {
     if (!this.state.model) return;
     this.patch({ atlas: { ...this.state.atlas, loading: true, error: "" } });
     const releases = this.state.releases;
-    const capabilitiesResult = await safe(get("/capabilities/map"));
+    const [capabilitiesResult, proposalsResult] = await Promise.all([
+      safe(get("/capabilities/map")),
+      safe(get("/operating/model-change-proposals"))
+    ]);
     const capabilities = capabilitiesResult.ok ? capabilitiesResult.data : null;
+    const proposals = proposalsResult.ok ? toArray(proposalsResult.data.proposals) : [];
     let diff = null;
     if (releases.length >= 2) {
       const base = releases[1] && releases[1].version;
@@ -425,7 +436,7 @@ export const store = {
         if (result.ok) diff = result.data;
       }
     }
-    this.patch({ atlas: { loading: false, error: "", diff, capabilities } });
+    this.patch({ atlas: { loading: false, error: "", diff, capabilities, proposals } });
   },
 
   async loadGovernance() {
@@ -521,25 +532,26 @@ function deriveClaims(data, annotations) {
         : "That this value is complete, current, or causally responsible for an outcome."
     });
   }
+  const entityModelVersion = (data.entity && data.entity.model_version) || "";
   claims.push({
     id: "model.binding",
     label: "Model binding",
-    value: `${data.entityType} @ ${store.state.model ? store.state.model.version : "—"}`,
-    status: "standard",
-    source: `Release ${store.state.model ? store.state.model.id : "—"}`,
+    value: `${data.entityType} @ ${entityModelVersion || "unbound"}`,
+    status: entityModelVersion ? "explicit" : "absent",
+    source: entityModelVersion ? `Entity model version ${entityModelVersion}` : "Entity record has no model version",
     asOf: loadedAt,
     notProves: "That the active release is the only possible interpretation, or that the object conforms to every rule."
   });
-  const outcome = caseOutcome(data);
+  const outcome = data.outcome || caseOutcome(data);
   if (outcome) {
     claims.push({
-      id: "outcome.variance",
-      label: "Outcome variance",
-      value: `${outcome.metric || "metric"}: ${outcome.actual ?? "—"} / ${outcome.target ?? "—"}`,
-      status: "inferred",
-      source: "Operating outcome evaluation",
+      id: "outcome.verification",
+      label: "Business verification",
+      value: `${outcome.result}${outcome.note ? ` · ${outcome.note}` : ""}`,
+      status: "explicit",
+      source: outcome.verified_by ? `Verified by ${outcome.verified_by}` : "Independent verification",
       asOf: outcome.evaluated_at || loadedAt,
-      notProves: "That this object caused the variance. Attribution requires a separate evidence chain."
+      notProves: "That this object caused the result. Verification records the business outcome; it does not establish attribution."
     });
   }
   return claims.map((claim) => {
@@ -557,7 +569,7 @@ function deriveEvidence(data) {
       id: "entity.record",
       kind: "record",
       title: `${data.entityType} · ${data.entityId}`,
-      detail: `State ${data.entity.state || "—"} · model ${data.entity.model_version || store.state.model?.version || "—"}`,
+      detail: `State ${data.entity.state || "—"} · model ${data.entity.model_version || "unbound"}`,
       asOf: loadedAt,
       source: "Runtime entity API",
       completeness: "Record fields returned by the server",
@@ -580,18 +592,19 @@ function deriveEvidence(data) {
       notProves: "That omitted fields are absent from the enterprise, or that the projection is the full object."
     });
   }
-  if (store.state.release) {
+  const boundVersion = data.entity && data.entity.model_version;
+  if (boundVersion) {
     evidence.push({
-      id: "model.release",
+      id: "model.binding",
       kind: "release",
-      title: `Release ${store.state.release.version}`,
-      detail: `digest ${short(store.state.release.digest, 18)} · ${store.state.release.status || "—"}`,
-      asOf: store.state.release.created_at || loadedAt,
-      source: "Compiled model release",
-      completeness: "Immutable package metadata",
-      chain: ["package", store.state.release.version, store.state.release.digest],
-      supports: "This is the model version that bounds the current projection.",
-      notProves: "That the model is correct, or that the release was activated for every consumer."
+      title: `Model ${boundVersion}`,
+      detail: `bound to ${data.entityType}/${data.entityId}`,
+      asOf: loadedAt,
+      source: "Runtime entity record",
+      completeness: "The model version recorded on this entity",
+      chain: ["entity", data.entityType, data.entityId, boundVersion],
+      supports: "This object was interpreted and last written under this model version.",
+      notProves: "That the active release is this version, or that the object conforms to every rule."
     });
   }
   for (const session of toArray(data.sessions).slice(0, 4)) {
@@ -606,34 +619,6 @@ function deriveEvidence(data) {
       chain: ["session", session.id, session.grant_id || "no grant"],
       supports: "A request, execution or result was recorded under this session.",
       notProves: "That the business outcome occurred, or that the session was sufficient for the claimed result."
-    });
-  }
-  for (const entry of toArray(data.audit).slice(0, 4)) {
-    evidence.push({
-      id: `audit.${entry.seq}`,
-      kind: "audit",
-      title: `Audit · ${entry.action || "event"}`,
-      detail: `${entry.subject || "—"} · ${entry.result || "—"}`,
-      asOf: entry.at || loadedAt,
-      source: "Audit chain",
-      completeness: `hash ${short(entry.hash, 12)}`,
-      chain: [String(entry.seq), short(entry.prev_hash, 10), short(entry.hash, 10)],
-      supports: "An audited action was recorded.",
-      notProves: "That the recorded action produced the intended business outcome."
-    });
-  }
-  if (data.lineage && toArray(data.lineage.nodes).length) {
-    evidence.push({
-      id: "data.lineage",
-      kind: "lineage",
-      title: "Data lineage",
-      detail: `${toArray(data.lineage.nodes).length} nodes · ${toArray(data.lineage.edges).length} edges`,
-      asOf: loadedAt,
-      source: "Data catalog lineage",
-      completeness: "Declared contract, connector and sync edges",
-      chain: ["contract", "connector", "sync"],
-      supports: "A declared path exists from a data contract to a connector or sync.",
-      notProves: "That the data is complete, current, or semantically correct for this object."
     });
   }
   return evidence;
@@ -653,7 +638,10 @@ function deriveRelations(data, claims, evidence) {
   }
   const tasks = toArray(data.operating && data.operating.tasks).filter((task) => {
     const input = task.input || {};
-    return input.entity_id === data.entityId || input.entity === data.entityId || input.entity_type === data.entityType;
+    if (input.entity_type && input.entity_type !== data.entityType) return false;
+    return input.entity_id === data.entityId
+      || input.entity === data.entityId
+      || (input.entity_type === data.entityType && !input.entity_id && !input.entity);
   });
   for (const task of tasks.slice(0, 5)) {
     const id = `task:${task.id}`;
@@ -693,9 +681,23 @@ function dedupeNodes(nodes) {
   });
 }
 
-function caseOutcome(data) {
-  const outcomes = data.operating && data.operating.outcomes;
-  if (!outcomes) return null;
-  const values = Object.values(outcomes);
-  return values.length ? values[0] : null;
+function caseOutcome(data, primaryCommand = "") {
+  const verified = toArray(data.sessions)
+    .filter((session) => session.verification_status === "verified")
+    .filter((session) => !primaryCommand || String(session.command || "") === primaryCommand)
+    .sort((a, b) => new Date(b.verified_at || b.updated_at || b.created_at) - new Date(a.verified_at || a.updated_at || a.created_at))[0];
+  if (!verified) return null;
+  return {
+    metric: "Business verification",
+    result: verified.business_result || "—",
+    note: verified.verification_note || "",
+    verified_by: verified.verified_by || "",
+    evaluated_at: verified.verified_at || verified.updated_at || verified.created_at,
+    verification_status: verified.verification_status,
+    command: verified.command,
+    model_version: verified.model_version || "",
+    session_id: verified.id,
+    guardrails: [],
+    attribution: []
+  };
 }

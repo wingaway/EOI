@@ -3,6 +3,7 @@ package operating
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -135,9 +136,16 @@ type Planner struct{}
 
 func NewPlanner() *Planner { return &Planner{} }
 
+// NamedHuman reports whether an owner is a concrete human identity rather than
+// a role placeholder such as "owner" or "clinic-owner".
+func NamedHuman(owner string) bool {
+	owner = strings.TrimSpace(owner)
+	return strings.HasPrefix(owner, "human:") && len(strings.TrimPrefix(owner, "human:")) > 0
+}
+
 func (p *Planner) Plan(goal Goal, specs []TaskSpec) (*Activity, error) {
-	if goal.ID == "" || goal.Name == "" || goal.Owner == "" {
-		return nil, fmt.Errorf("%w: goal id, name and owner are required", ErrInvalid)
+	if goal.ID == "" || goal.Name == "" || !NamedHuman(goal.Owner) {
+		return nil, fmt.Errorf("%w: goal id, name and a named human owner (human:<id>) are required", ErrInvalid)
 	}
 	if len(specs) == 0 {
 		return nil, fmt.Errorf("%w: at least one task is required", ErrInvalid)

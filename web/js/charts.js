@@ -291,9 +291,24 @@ export function metricBullet(outcome) {
   if (!outcome) {
     return `<div class="empty-state"><div class="empty-title">${esc(t("evaluate.noOutcome"))}</div></div>`;
   }
+  const metric = outcome.metric || "metric";
   const target = Number(outcome.target);
   const actual = Number(outcome.actual);
-  const metric = outcome.metric || "metric";
+  const numeric = outcome.target !== null && outcome.target !== undefined && outcome.target !== ""
+    && outcome.actual !== null && outcome.actual !== undefined && outcome.actual !== ""
+    && Number.isFinite(target) && Number.isFinite(actual);
+  if (!numeric) {
+    const rows = [
+      [t("execute.command"), outcome.command || ""],
+      [t("modal.businessResult"), outcome.result || outcome.actual || "—"],
+      [t("evaluate.note"), outcome.note || ""],
+      [t("evaluate.verifiedBy"), outcome.verified_by || ""]
+    ].filter(([, value]) => value);
+    return `<div class="kv">
+      <div class="kv-row"><span class="kv-key">${esc(metric)}</span><span class="kv-value">${esc(t("status.verified"))}</span></div>
+      ${rows.map(([key, value]) => `<div class="kv-row"><span class="kv-key">${esc(key)}</span><span class="kv-value">${esc(String(value))}</span></div>`).join("")}
+    </div>`;
+  }
   const max = Math.max(Math.abs(target || 0), Math.abs(actual || 0), 1) * 1.15;
   const width = 760;
   const barX = 20;
@@ -317,8 +332,11 @@ export function metricBullet(outcome) {
 }
 
 export function authorityMatrix(workspaces, commands) {
-  const roles = [...new Set(toArray(workspaces).flatMap((workspace) => toArray(workspace.roles)))];
   const commandRows = toArray(commands);
+  const roles = [...new Set([
+    ...toArray(workspaces).flatMap((workspace) => toArray(workspace.roles)),
+    ...commandRows.flatMap((command) => toArray(command.roles))
+  ])];
   if (!roles.length || !commandRows.length) {
     return `<div class="empty-state"><div class="empty-title">${esc(t("execute.noActions"))}</div></div>`;
   }
@@ -590,7 +608,7 @@ export function sessionStatusBars(sessions) {
   const bars = rows.map(([status, count], index) => {
     const y = 10 + index * rowHeight;
     const barWidth = Math.max(2, (count / max) * 430);
-    const tone = ["succeeded", "verified", "completed", "approved"].includes(status) ? "" : ["failed", "rejected", "error", "blocked"].includes(status) ? "bad" : ["running", "pending", "requested", "waiting"].includes(status) ? "warn" : "blue";
+    const tone = ["verified", "completed", "approved"].includes(status) ? "" : ["failed", "rejected", "error", "blocked"].includes(status) ? "bad" : ["running", "pending", "requested", "waiting"].includes(status) ? "warn" : "blue";
     return `<g>
       <text class="bar-label" x="0" y="${y + 11}">${esc(statusLabel(status))}</text>
       <rect class="bar-bg" x="190" y="${y + 2}" width="430" height="9" rx="4"></rect>

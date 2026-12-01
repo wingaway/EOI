@@ -137,16 +137,17 @@ EEP 中最重要的安全机制。它不是角色权限，而是对**一次具�
 
 含义：Agent 可以读取和分析指定仓库、指定品类库存，**不能调拨、采购、改库存**。
 
-### 5.1 四个原则
+### 5.1 五个原则
 
 1. **最小授权**：只给完成当前任务所需。
 2. **范围约束**：绑定企业、对象、地点、金额、数量。
 3. **时间约束**：任务完成或过期即失效。
 4. **执行时重新验证**：Grant 不能替代实时检查；权限撤销、风险变化、条件变化时必须能阻止执行。
+5. **命令与模型绑定**：Grant 只对应一个命令，并记录签发时解析出的 active 模型版本；其他命令或模型版本不能消费该 Grant。
 
 高风险交易还需要审批要求与执行额度。
 
-安全侧还要求 Grant 记录 `risk_class`（R0–R4）、`approval`、`delegation_allowed`、`delegation_depth` / `max_delegation_depth`、`decision_id` 与 `revocation_epoch`。风险级别由 Risk Engine 计算，申请者不能自报；五级划分、职责分离与撤销语义见 13 §6。`risk_level` 是模型/请求的基线，`risk_class` 是本次执行的实际分级，二者不能互相替代。
+安全侧还要求 Grant 记录 `command`、`model_version`、`risk_class`（R0–R4）、`approval`、`delegation_allowed`、`delegation_depth` / `max_delegation_depth`、`decision_id` 与 `revocation_epoch`。风险级别由 Risk Engine 计算，申请者不能自报；五级划分、职责分离与撤销语义见 13 §6。`risk_level` 是模型/请求的基线，`risk_class` 是本次执行的实际分级，二者不能互相替代。
 
 Grant 实例由 EEP 的 Grant Manager 保存与执行；是否签发、风险分级与撤销由 Security Control Plane 的 Authorization / Risk 服务决定。签发、复验、审批、撤销与委托深度的算法见 14 §4、§6。
 
@@ -176,12 +177,14 @@ Grant 实例由 EEP 的 Grant Manager 保存与执行；是否签发、风险分
 
 ### 6.1 统一状态机
 
-`Created → Authorized → Assigned → Running → Waiting → Suspended → Succeeded / Failed / Cancelled`
+`Requested → Authorized → Running → Waiting | Suspended → Succeeded / Failed / Cancelled / Rejected`
 
+- `Requested` 只是请求，尚无有效 Grant；`Authorized` 表示授权已绑定到具体命令与模型版本。
 - `Waiting` 不是 `Failed`：已交给员工，员工还没做完。
 - `Suspended` 不是取消：供应商系统暂时不可用。
 - `Cancelled` 不意味着已产生的副作用自动消失。
 - `Failed` 不意味着可以无限重试，要看幂等性与副作用。
+- `Succeeded` 只表示技术调用与声明任务完成，**不表示业务结果达成**；业务结果由独立验证人通过 `execution.verify` 记录为 `met` / `not_met`，在此之前 `verification_status` 保持 `unverified`。
 
 不同 Provider 可以有内部状态，但必须映射到统一语义。
 

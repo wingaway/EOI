@@ -6,7 +6,7 @@ import (
 
 func TestGoalDecomposesIntoTasks(t *testing.T) {
 	p := NewPlanner()
-	act, err := p.Plan(Goal{ID: "g1", TenantID: "t1", Name: "Grow", Owner: "owner", Metric: "revenue", Target: 100},
+	act, err := p.Plan(Goal{ID: "g1", TenantID: "t1", Name: "Grow", Owner: "human:owner", Metric: "revenue", Target: 100},
 		[]TaskSpec{
 			{ID: "t1", Name: "Find leads", Owner: "human-1", Capability: "sales.confirm"},
 			{ID: "t2", Name: "Confirm", Owner: "human-2", Capability: "sales.confirm", DependsOn: []string{"t1"}},
@@ -24,7 +24,7 @@ func TestGoalDecomposesIntoTasks(t *testing.T) {
 
 func TestOutcomeAggregates(t *testing.T) {
 	p := NewPlanner()
-	act, err := p.Plan(Goal{ID: "g1", TenantID: "t1", Name: "Grow", Owner: "owner"}, []TaskSpec{
+	act, err := p.Plan(Goal{ID: "g1", TenantID: "t1", Name: "Grow", Owner: "human:owner"}, []TaskSpec{
 		{ID: "t1", Name: "A", Owner: "h1", Capability: "c1"},
 		{ID: "t2", Name: "B", Owner: "h2", Capability: "c2"},
 		{ID: "t3", Name: "C", Owner: "h3", Capability: "c3"},
@@ -55,7 +55,7 @@ func TestOutcomeAggregates(t *testing.T) {
 
 func TestInvalidTaskStatusRejected(t *testing.T) {
 	p := NewPlanner()
-	act, _ := p.Plan(Goal{ID: "g1", TenantID: "t1", Name: "Grow", Owner: "owner"}, []TaskSpec{{ID: "t1", Name: "A", Owner: "h1", Capability: "c1"}})
+	act, _ := p.Plan(Goal{ID: "g1", TenantID: "t1", Name: "Grow", Owner: "human:owner"}, []TaskSpec{{ID: "t1", Name: "A", Owner: "h1", Capability: "c1"}})
 	if err := p.SetStatus(act, "t1", "unknown"); err == nil {
 		t.Fatal("expected invalid status error")
 	}
@@ -66,7 +66,7 @@ func TestInvalidTaskStatusRejected(t *testing.T) {
 
 func TestReadyTasksRespectDependencies(t *testing.T) {
 	p := NewPlanner()
-	act, err := p.Plan(Goal{ID: "g1", TenantID: "t1", Name: "Grow", Owner: "owner"}, []TaskSpec{
+	act, err := p.Plan(Goal{ID: "g1", TenantID: "t1", Name: "Grow", Owner: "human:owner"}, []TaskSpec{
 		{ID: "a", Name: "A", Owner: "h1", Capability: "c1", Priority: 1},
 		{ID: "b", Name: "B", Owner: "h1", Capability: "c1", DependsOn: []string{"a"}, Priority: 3},
 		{ID: "c", Name: "C", Owner: "h1", Capability: "c1", Priority: 2},
@@ -95,7 +95,7 @@ func TestReadyTasksRespectDependencies(t *testing.T) {
 
 func TestPlanFromObjectiveSelectsProvidersAndBuildsGraph(t *testing.T) {
 	obj := Objective{
-		ID: "obj-growth", TenantID: "t1", Name: "Grow revenue", Owner: "owner",
+		ID: "obj-growth", TenantID: "t1", Name: "Grow revenue", Owner: "human:owner",
 		Metric: "revenue", Target: 1000, Direction: "increase",
 		Needs: []CapabilityNeed{
 			{Capability: "sales.confirm", Priority: 2},
@@ -138,7 +138,7 @@ func TestPlanFromObjectiveSelectsProvidersAndBuildsGraph(t *testing.T) {
 }
 
 func TestPlanFromObjectiveRejectsMissingProvider(t *testing.T) {
-	obj := Objective{ID: "obj", Name: "Grow", Owner: "owner", Metric: "revenue", Target: 10,
+	obj := Objective{ID: "obj", Name: "Grow", Owner: "human:owner", Metric: "revenue", Target: 10,
 		Needs: []CapabilityNeed{{Capability: "missing"}}}
 	if _, err := NewPlanner().PlanFromObjective(obj, nil); err == nil {
 		t.Fatal("expected missing provider error")

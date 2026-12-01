@@ -262,6 +262,12 @@ func (e *Engine) Events() []Event {
 	return out
 }
 
+func (e *Engine) Compiled(tenantID string) (*model.Compiled, error) {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	return e.activePackageLocked(tenantID)
+}
+
 func (e *Engine) activePackageLocked(tenantID string) (*model.Compiled, error) {
 	version, ok := e.active[tenantID]
 	if !ok {

@@ -24,7 +24,7 @@ export function renderOverview(state) {
     </header>
 
     <div class="metric-row">
-      ${metric(t("overview.metric.objects"), overview.metrics.objects ?? 0, workspace ? workspace.name : "—")}
+      ${metric(t("overview.metric.objects"), overview.metrics.objects ?? 0, overview.metrics.sampled ? t("overview.metric.sampled", { types: overview.metrics.sampledTypes, n: overview.metrics.sampledPerType }) : (workspace ? workspace.name : "—"))}
       ${metric(t("overview.metric.commands"), overview.metrics.commands ?? 0, model ? model.id : "—")}
       ${metric(t("overview.metric.workspaces"), overview.metrics.workspaces ?? 0, t("overview.workspace"))}
       ${metric(t("overview.metric.releases"), overview.metrics.releases ?? 0, t("overview.model"))}

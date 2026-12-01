@@ -25,11 +25,15 @@ type Session struct {
 	EntityType         string     `json:"entity_type,omitempty"`
 	EntityID           string     `json:"entity_id,omitempty"`
 	Command            string     `json:"command,omitempty"`
+	ModelVersion       string     `json:"model_version,omitempty"`
 	Status             string     `json:"status"`
 	State              string     `json:"state,omitempty"`
 	ExecutionStatus    string     `json:"execution_status,omitempty"`
 	BusinessResult     string     `json:"business_result,omitempty"`
 	VerificationStatus string     `json:"verification_status,omitempty"`
+	VerifiedBy         string     `json:"verified_by,omitempty"`
+	VerifiedAt         *time.Time `json:"verified_at,omitempty"`
+	VerificationNote   string     `json:"verification_note,omitempty"`
 	Confidence         int        `json:"confidence,omitempty"`
 	ErrorCode          string     `json:"error_code,omitempty"`
 	CreatedAt          time.Time  `json:"created_at"`
@@ -108,6 +112,40 @@ func (s *Session) Transition(to, actor, reason string, at time.Time) error {
 		s.ExecutionStatus = "pending"
 		s.VerificationStatus = "unverified"
 	}
+	return nil
+}
+
+// MarkVerified records an independent business verification. Execution success
+// is not business success: only this method may move a session to verified.
+func (s *Session) MarkVerified(verifierID, businessResult, note string, at time.Time) error {
+	if s.Status != SessionSucceeded {
+		return fmt.Errorf("%w: only succeeded sessions can be verified", ErrSessionState)
+	}
+	if s.VerificationStatus == "verified" {
+		return fmt.Errorf("%w: session %s is already verified", ErrSessionState, s.ID)
+	}
+	if verifierID == "" {
+		return fmt.Errorf("%w: verifier is required", ErrPolicy)
+	}
+	if verifierID == s.ActorID || verifierID == s.RequesterID {
+		return fmt.Errorf("%w: verifier must be independent from executor and requester", ErrGrantScope)
+	}
+	if businessResult != "met" && businessResult != "not_met" {
+		return fmt.Errorf("%w: business_result must be met or not_met", ErrPolicy)
+	}
+	seq := 1
+	for _, ev := range s.Events {
+		if ev.Seq >= seq {
+			seq = ev.Seq + 1
+		}
+	}
+	s.VerificationStatus = "verified"
+	s.BusinessResult = businessResult
+	s.VerifiedBy = verifierID
+	s.VerifiedAt = &at
+	s.VerificationNote = note
+	s.UpdatedAt = at
+	s.Events = append(s.Events, Event{Seq: seq, Type: "verified", Detail: verifierID + ": " + businessResult + " " + note, At: at})
 	return nil
 }
 

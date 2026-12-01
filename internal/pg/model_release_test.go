@@ -66,9 +66,9 @@ func TestModelChangeDerivesRelease(t *testing.T) {
 	}
 	if _, err := pool.Exec(ctx, `INSERT INTO eoi_core.model_change_proposal
 		(tenant_id, proposal_id, objective_id, goal_id, metric_id, actual, target, variance,
-		 status, recommendation, decision, decided_by, decided_at)
+		 status, recommendation, decision, decided_by, decided_at, details)
 		VALUES ($1,'prop-1','obj-1','grow_visits','visits',12,10,2,
-		 'approved','review_target','approved','tester',now())`, tenant); err != nil {
+		 'approved','review_target','approved','tester',now(),'{"patch":{"target":42}}'::jsonb)`, tenant); err != nil {
 		t.Fatal(err)
 	}
 
@@ -213,10 +213,16 @@ func TestModelChangeSetRequiresBoundProof(t *testing.T) {
 	if !proof.OK {
 		t.Fatalf("fixture proof failed: %+v", proof.Invariants)
 	}
-	applied, err := svc.ApplyModelChangeProposal(ctx, tenant, "prop-proof", "tester", map[string]any{
+	approvedPatch := map[string]any{
 		"change_set": changes,
 		"proof":      proof,
-	})
+	}
+	approvedRaw, _ := json.Marshal(approvedPatch)
+	if _, err := pool.Exec(ctx, `UPDATE eoi_core.model_change_proposal SET details=$3::jsonb
+		WHERE tenant_id=$1 AND proposal_id=$2`, tenant, "prop-proof", string(approvedRaw)); err != nil {
+		t.Fatal(err)
+	}
+	applied, err := svc.ApplyModelChangeProposal(ctx, tenant, "prop-proof", "tester", approvedPatch)
 	if err != nil {
 		t.Fatalf("apply proven change: %v", err)
 	}

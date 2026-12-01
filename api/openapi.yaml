@@ -151,6 +151,28 @@ paths:
                     items: {type: object, additionalProperties: true}
         "404": {description: Workspace not found in active model}
   /v1/tenants/{tenant}/grants:
+    get:
+      operationId: listGrants
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+        - {name: entity_type, in: query, required: false, schema: {type: string}}
+        - {name: entity_id, in: query, required: false, schema: {type: string}}
+        - {name: limit, in: query, required: false, schema: {type: integer, minimum: 1, maximum: 500, default: 100}}
+      responses:
+        "200":
+          description: Grants in the tenant, newest first
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - type: array
+                    items: {$ref: "#/components/schemas/Grant"}
+                  - type: object
+                    properties:
+                      grants:
+                        type: array
+                        items: {$ref: "#/components/schemas/Grant"}
+        "403": {description: Requires grant.issue or execution.request; without grant.issue only the caller's actor/owner grants are returned}
     post:
       operationId: issueGrant
       parameters:
@@ -165,22 +187,116 @@ paths:
               properties:
                 grant_id: {type: string}
                 owner_id: {type: string}
-                owner_kind: {type: string, enum: [human, agent, software, device], default: human}
+                owner_kind: {type: string, enum: [human], default: human, description: Accountability owner must be a named human}
+                actor_id: {type: string, description: Defaults to the authenticated actor}
+                actor_kind: {type: string}
+                issuer_id: {type: string, description: Defaults to the authenticated actor}
+                authorizer_id: {type: string}
                 capability: {type: string}
+                command: {type: string, description: Command name. Required for new grants; the server binds it to the compiled command.}
+                model_version: {type: string, description: Compiled package version. New grants are bound at issue time; a mismatch is rejected.}
                 entity_type: {type: string}
                 entity_id: {type: string}
                 permission: {type: string}
                 risk: {type: string, example: R2}
+                risk_class: {type: string}
                 max_calls: {type: integer, minimum: 1, default: 1}
                 expires_at: {type: string, format: date-time}
+                not_before: {type: string, format: date-time}
+                approval_id: {type: string, deprecated: true}
+                approval_ids:
+                  type: array
+                  items: {type: string}
+                required_approvals: {type: integer, minimum: 0}
+                delegated_from: {type: string}
+                scope:
+                  type: object
+                  properties:
+                    resource: {type: string}
+                    attributes:
+                      type: object
+                      additionalProperties: true
+                limits:
+                  type: object
+                  properties:
+                    max_calls: {type: integer, minimum: 1}
+                    max_risk: {type: string}
+                    max_amount_cents: {type: integer, format: int64}
       responses:
         "201":
-          description: Grant issued to the authenticated actor
+          description: Grant issued to the authenticated actor and bound to one command and model version
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Grant"}
-        "400": {description: Invalid body}
+        "400": {description: Invalid body or command/model binding mismatch}
         "403": {description: Missing grant.issue}
+  /v1/tenants/{tenant}/grants/{grant}/revoke:
+    post:
+      operationId: revokeGrant
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+        - {name: grant, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason: {type: string}
+      responses:
+        "200": {description: Grant revoked; repeated revocation is idempotent}
+        "403": {description: Caller is not issuer, authorizer or owner, or lacks grant.issue}
+        "404": {description: Grant not found}
+  /v1/tenants/{tenant}/eep/sessions:
+    get:
+      operationId: listEEPSessions
+      description: Lists execution sessions in the tenant. Filtering by entity is a case-scope read and avoids treating the tenant session stream as case history.
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+        - {name: entity_type, in: query, required: false, schema: {type: string}}
+        - {name: entity_id, in: query, required: false, schema: {type: string}}
+        - {name: limit, in: query, required: false, schema: {type: integer, minimum: 1, maximum: 500, default: 100}}
+      responses:
+        "200":
+          description: Sessions, newest first
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  tenant_id: {type: string}
+                  sessions:
+                    type: array
+                    items: {$ref: "#/components/schemas/EEPSession"}
+        "403": {description: Requires governance.read, entity.read or execution.request}
+  /v1/tenants/{tenant}/eep/sessions/{session}/verify:
+    post:
+      operationId: verifyEEPSession
+      description: Records an independent business-result verification. Execution success is not business success.
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+        - {name: session, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [business_result]
+              properties:
+                business_result: {type: string, enum: [met, not_met]}
+                note: {type: string}
+      responses:
+        "200":
+          description: Verified session with verifier, verification time and business result
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/EEPSession"}
+        "403": {description: Missing execution.verify, or verifier is not independent}
+        "404": {description: Session not found}
+        "409": {description: Session is not succeeded or was already verified}
+
   /v1/tenants/{tenant}/execute:
     post:
       operationId: executeCommand
@@ -1499,6 +1615,53 @@ components:
               risk: {type: string}
               from: {type: array, items: {type: string}}
               to: {type: string}
+    EEPSession:
+      type: object
+      properties:
+        id: {type: string}
+        tenant_id: {type: string}
+        request_id: {type: string}
+        grant_id: {type: string}
+        requester_id: {type: string}
+        actor_id: {type: string}
+        authorizer_id: {type: string}
+        owner_id: {type: string}
+        adapter_kind: {type: string}
+        capability: {type: string}
+        entity_type: {type: string}
+        entity_id: {type: string}
+        command: {type: string}
+        model_version: {type: string}
+        status:
+          type: string
+          enum: [requested, authorized, running, waiting, suspended, succeeded, failed, cancelled, rejected]
+        state: {type: string}
+        execution_status: {type: string}
+        business_result: {type: string, enum: [met, not_met, unverified, not_applicable]}
+        verification_status: {type: string, enum: [unverified, verified]}
+        verified_by: {type: string}
+        verified_at: {type: string, format: date-time}
+        verification_note: {type: string}
+        error_code: {type: string}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+        events:
+          type: array
+          items:
+            type: object
+            properties:
+              seq: {type: integer}
+              type: {type: string}
+              detail: {type: string}
+              at: {type: string, format: date-time}
+        evidence:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        result:
+          type: object
+          additionalProperties: true
     Grant:
       type: object
       properties:
@@ -1508,6 +1671,8 @@ components:
         owner_kind: {type: string}
         actor_id: {type: string}
         capability: {type: string}
+        command: {type: string}
+        model_version: {type: string}
         entity_type: {type: string}
         entity_id: {type: string}
         permission: {type: string}
@@ -1515,6 +1680,7 @@ components:
         max_calls: {type: integer}
         used: {type: integer}
         expires_at: {type: string, format: date-time}
+        revoked_at: {type: string, format: date-time, nullable: true}
     ExecutionResult:
       type: object
       properties:

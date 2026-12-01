@@ -108,7 +108,12 @@ function renderDefine(state) {
   const def = c.entityDef || { attributes: [], states: [], initial: "" };
   const commands = toArray(c.commands);
   const rules = toArray(state.pkg && state.pkg.rules).filter((rule) => rule.entity === c.entityType || commands.some((command) => command.name === rule.command));
-  const proposals = toArray(c.proposals);
+  const roleSchemas = toArray(c.roleSchemas).filter((schema) => schema.entity_type === c.entityType);
+  const matrixCommands = commands.map((command) => ({
+    ...command,
+    roles: roleSchemas.filter((schema) => toArray(schema.actions).includes(command.name)).map((schema) => schema.role)
+  }));
+  const workspace = toArray(state.workspaces).find((item) => item.id === c.workspaceId) || { roles: [] };
   return `${lensIntro(state, "lens.define.title", "lens.define.copy")}
     <div class="lens-grid">
       <div class="stack">
@@ -125,7 +130,7 @@ function renderDefine(state) {
       </div>
       <div class="stack">
         ${panel(t("define.rules"), `${rules.length}`, renderRules(rules))}
-        ${panel(t("define.proposals"), t("define.proposals.meta"), renderProposals(proposals, true))}
+        ${panel(t("define.authority"), t("define.authority.meta"), authorityMatrix([workspace], matrixCommands))}
         <div class="boundary-note amber">${esc(t("define.boundary"))}</div>
       </div>
     </div>`;
@@ -177,10 +182,10 @@ function renderRules(rules) {
 function renderOrganize(state) {
   const c = state.case;
   const operating = c.operating || {};
-  const goals = toArray(operating.goals);
-  const tasks = toArray(operating.tasks);
-  const scores = toArray(c.capabilities && c.capabilities.scores);
   const caseCapabilities = new Set(toArray(c.commands).map((command) => command.capability).filter(Boolean));
+  const goals = toArray(operating.goals).filter((goal) => caseCapabilities.has(goal.capability));
+  const tasks = toArray(operating.tasks).filter((task) => taskTouchesCase(task, c));
+  const scores = toArray(c.capabilities && c.capabilities.scores).filter((score) => caseCapabilities.has(score.capability));
   return `${lensIntro(state, "lens.organize.title", "lens.organize.copy")}
     <div class="lens-grid even">
       <div class="stack">
@@ -196,6 +201,14 @@ function renderOrganize(state) {
     <div class="lens-grid wide mt-14">
       ${panel(t("organize.timeline"), t("organize.timeline.meta"), activityTimeline(tasks))}
     </div>`;
+}
+
+function taskTouchesCase(task, c) {
+  const input = task.input || {};
+  if (input.entity_type && input.entity_type !== c.entityType) return false;
+  return input.entity_id === c.entityId
+    || input.entity === c.entityId
+    || (input.entity_type === c.entityType && !input.entity_id && !input.entity);
 }
 
 function renderGoals(goals, caseCapabilities) {
@@ -217,8 +230,7 @@ function renderTasks(tasks, c) {
   const items = toArray(tasks);
   if (!items.length) return emptyState({ mark: "organize", title: t("organize.noTasks") });
   return `<div class="stack-6">${items.slice(0, 12).map((task) => {
-    const input = task.input || {};
-    const bound = input.entity_id === c.entityId || input.entity === c.entityId || input.entity_type === c.entityType;
+    const bound = taskTouchesCase(task, c);
     return `<div class="evidence-item">
       <div class="evidence-glyph">${icon("branch")}</div>
       <div>
@@ -239,7 +251,7 @@ function renderExecute(state) {
   const primary = executable[0] || null;
   const sessions = toArray(c.sessions);
   const latest = primary
-    ? sessions.find((session) => session.command === primary.name || session.capability === primary.capability) || null
+    ? sessions.find((session) => session.command === primary.name) || null
     : null;
   return `${lensIntro(state, "lens.execute.title", "lens.execute.copy")}
     <div class="stack">
@@ -250,7 +262,7 @@ function renderExecute(state) {
           ${panel(t("execute.actions"), t("execute.actions.meta"), renderActions(state, actions))}
         </div>
         <div class="stack">
-          ${panel(t("execute.sessions"), t("execute.sessions.meta"), renderSessions(sessions))}
+          ${panel(t("execute.sessions"), t("execute.sessions.meta"), renderSessions(sessions, toArray(state.auth && state.auth.permissions).includes("execution.verify"), (state.auth && state.auth.actor) || ""))}
           <div class="boundary-note rust">${esc(t("execute.boundary"))}</div>
         </div>
       </div>
@@ -259,12 +271,24 @@ function renderExecute(state) {
 
 function resolveActions(state) {
   const c = state.case;
-  const byName = new Map();
-  for (const command of toArray(c.commands)) byName.set(command.name, { ...command });
-  for (const action of toArray(c.view && c.view.actions)) {
-    byName.set(action.name, { ...(byName.get(action.name) || {}), ...action });
-  }
-  return [...byName.values()];
+  const allowed = new Map();
+  for (const action of toArray(c.view && c.view.actions)) allowed.set(action.name, { ...action });
+  return toArray(c.commands)
+    .filter((command) => allowed.has(command.name))
+    .map((command) => ({ ...command, ...allowed.get(command.name) }));
+}
+
+function activeGrant(c, command, actor = "") {
+  const now = Date.now();
+  return toArray(c.grants).find((grant) => {
+    if (String(grant.command || "") !== String(command || "")) return false;
+    if (actor && grant.actor_id && grant.actor_id !== actor) return false;
+    if (grant.revoked_at) return false;
+    if (grant.not_before && new Date(grant.not_before).getTime() > now) return false;
+    if (grant.expires_at && new Date(grant.expires_at).getTime() <= now) return false;
+    if (Number(grant.max_calls || 0) > 0 && Number(grant.used || 0) >= Number(grant.max_calls)) return false;
+    return true;
+  }) || null;
 }
 
 function renderRail(state, action, session) {
@@ -272,28 +296,32 @@ function renderRail(state, action, session) {
   const command = action ? action.name : "";
   const decisions = toArray(c.decisions).filter((item) => command && item.subject === command);
   const requests = toArray(c.authorizationRequests).filter((item) => command && item.command === command);
-  const granted = requests.find((item) => item.status === "granted");
+  const grant = command ? activeGrant(c, command, (state.auth && state.auth.actor) || "") : null;
   const requested = requests.find((item) => item.status === "requested");
   const proposalStatus = action ? (c.draft && c.draft.length ? "draft" : "proposed") : "blocked";
-  const decisionStatus = decisions.length ? "decided" : session ? "recorded" : "open";
-  const authorizationStatus = granted ? "granted" : session && session.grant_id ? "granted" : requested ? "requested" : "open";
+  const decisionStatus = decisions.length ? "local" : "open";
+  const authorizationStatus = grant ? "granted" : session && session.grant_id ? "stale" : requested ? "requested" : "open";
   const executionStatus = session ? session.status : "open";
   const verificationStatus = session && session.verification_status ? session.verification_status : "open";
-  const authorizationRef = granted ? granted.id : session && session.grant_id ? session.grant_id : "";
+  const authorizationRef = grant ? grant.id : session && session.grant_id ? session.grant_id : "";
+  const actor = (state.auth && state.auth.actor) || "";
+  const canRevoke = Boolean(grant) && toArray(state.auth && state.auth.permissions).includes("grant.issue")
+    && [grant.issuer_id, grant.authorizer_id, grant.owner_id].filter(Boolean).includes(actor);
   return `<div class="status-rail">
     ${railStep(t("execute.proposal"), proposalStatus, action ? action.name : t("execute.noApplicableCommand"), railTone(proposalStatus))}
-    ${railStep(t("execute.decision"), decisionStatus, decisions.length ? short(decisions[0].id, 12) : session ? short(session.id, 12) : t("execute.notExecuted"), railTone(decisionStatus))}
+    ${railStep(t("execute.decision"), decisionStatus, decisions.length ? short(decisions[0].id, 12) : t("execute.notExecuted"), railTone(decisionStatus))}
     ${railStep(t("execute.authorization"), authorizationStatus, authorizationRef ? short(authorizationRef, 12) : t("execute.needGrant"), railTone(authorizationStatus))}
     ${railStep(t("execute.execution"), executionStatus, session ? short(session.id, 12) : t("execute.notExecuted"), railTone(executionStatus))}
     ${railStep(t("execute.verification"), verificationStatus, session && session.business_result ? short(session.business_result, 16) : t("execute.noVerification"), railTone(verificationStatus))}
-  </div>`;
+  </div>
+  ${canRevoke ? `<div class="row mt-6"><button class="btn btn-sm btn-ghost" type="button" data-action="revoke-grant" data-grant="${esc(grant.id)}">${esc(t("execute.revokeGrant"))}</button></div>` : ""}`;
 }
 
 function railTone(status) {
   const value = String(status || "").toLowerCase();
-  if (["executed", "succeeded", "verified", "granted", "decided", "recorded"].includes(value)) return "done";
-  if (["executing", "running", "requested", "proposed", "draft"].includes(value)) return "current";
-  if (["failed", "rejected", "denied", "expired"].includes(value)) return "blocked";
+  if (["verified"].includes(value)) return "done";
+  if (["executing", "running", "requested", "proposed", "draft", "local", "recorded", "succeeded", "granted"].includes(value)) return "current";
+  if (["failed", "rejected", "denied", "expired", "stale", "blocked"].includes(value)) return "blocked";
   return "";
 }
 
@@ -314,13 +342,16 @@ function actionMatchesState(action, state) {
 function renderActions(state, actions) {
   if (!actions.length) return emptyState({ mark: "execute", title: t("execute.noActions") });
   const currentState = state.case.entity && state.case.entity.state ? state.case.entity.state : "—";
+  const permissions = toArray(state.auth && state.auth.permissions);
+  const canRequest = permissions.includes("grant.issue") || permissions.includes("execution.request");
+  const canExecute = permissions.includes("execution.request");
   return `<div class="stack-6">${actions.map((action) => {
     const capability = action.capability || "—";
     const risk = action.risk || "—";
     const permission = action.permission || "—";
     const allowed = actionMatchesState(action, state.case.entity && state.case.entity.state);
     return `<div class="evidence-item ${allowed ? "" : "is-blocked"}">
-      <div class="evidence-glyph">${icon(action.risk === "high" ? "alert" : "execute")}</div>
+      <div class="evidence-glyph">${icon(["R3", "R4"].includes(action.risk) ? "alert" : "execute")}</div>
       <div>
         <div class="evidence-title">${esc(action.name)} ${allowed ? "" : `<span class="tag rust">${esc(t("execute.stateBlocked"))}</span>`}</div>
         <div class="evidence-meta">${esc(t("execute.capability"))}: ${esc(capability)} · ${esc(t("execute.permission"))}: ${esc(permission)} · ${esc(t("execute.risk"))}: ${esc(risk)}</div>
@@ -332,8 +363,8 @@ function renderActions(state, actions) {
         ${allowed
           ? `<div class="row mt-7">
               <button class="btn btn-sm btn-ghost" type="button" data-action="record-decision" data-command="${esc(action.name)}" data-capability="${esc(capability)}" data-risk="${esc(risk)}" data-permission="${esc(permission)}">${esc(t("execute.recordDecision"))}</button>
-              <button class="btn btn-sm" type="button" data-action="request-authorization" data-command="${esc(action.name)}" data-capability="${esc(capability)}" data-risk="${esc(risk)}" data-permission="${esc(permission)}">${esc(t("execute.requestAuthorization"))}</button>
-              <button class="btn btn-sm btn-primary" type="button" data-action="execute-command" data-command="${esc(action.name)}" data-capability="${esc(capability)}" data-risk="${esc(risk)}" data-permission="${esc(permission)}">${esc(t("execute.execute"))}</button>
+              ${canRequest ? `<button class="btn btn-sm" type="button" data-action="request-authorization" data-command="${esc(action.name)}" data-capability="${esc(capability)}" data-risk="${esc(risk)}" data-permission="${esc(permission)}">${esc(t("execute.requestAuthorization"))}</button>` : ""}
+              ${canExecute ? `<button class="btn btn-sm btn-primary" type="button" data-action="execute-command" data-command="${esc(action.name)}" data-capability="${esc(capability)}" data-risk="${esc(risk)}" data-permission="${esc(permission)}">${esc(t("execute.execute"))}</button>` : ""}
             </div>
             <div class="tiny muted mt-5">${esc(t("execute.needGrant"))}</div>`
           : `<div class="tiny rust mt-7">${esc(t("execute.stateBlockedDetail"))} ${esc(t("execute.currentState"))}: ${esc(currentState)}.</div>`}
@@ -342,19 +373,25 @@ function renderActions(state, actions) {
   }).join("")}</div>`;
 }
 
-function renderSessions(sessions) {
+function renderSessions(sessions, canVerify = false, actor = "") {
   const items = toArray(sessions);
   if (!items.length) return emptyState({ mark: "execute", title: t("execute.noSessions") });
   return `<div class="session-list">${items.slice(0, 8).map((session) => {
     const status = String(session.status || "unknown").toLowerCase();
+    const verified = session.verification_status === "verified";
+    const statusClass = status === "failed" || status === "rejected" ? "rust" : status === "waiting" || status === "suspended" ? "amber" : ["requested", "authorized", "running", "succeeded"].includes(status) ? "blue" : "";
+    const independent = !actor || (session.actor_id !== actor && session.requester_id !== actor);
+    const showVerify = canVerify && independent && status === "succeeded" && !verified;
     return `<div class="session-card">
       <div class="session-top">
         <span class="session-cmd">${esc(session.command || session.capability || "—")}</span>
-        <span class="tag ${toneForStatus(status) === "good" ? "green" : toneForStatus(status) === "bad" ? "rust" : "amber"}">${esc(humanize(status))}</span>
+        <span class="tag ${statusClass}">${esc(humanize(status))}</span>
+        <span class="tag ${verified ? "green" : ""}">${esc(session.verification_status || "unverified")}</span>
         <span class="session-id">${esc(short(session.id, 14))}</span>
       </div>
       <div class="session-meta">${esc(session.actor_id || "—")} · ${esc(asOf(session.created_at))}</div>
-      <div class="session-meta">${esc(session.execution_status || "")} ${session.business_result ? `· ${esc(session.business_result)}` : ""}</div>
+      <div class="session-meta">${esc(session.execution_status || "")} ${session.business_result ? `· ${esc(session.business_result)}` : ""} ${session.model_version ? `· model ${esc(session.model_version)}` : "· model unbound"}</div>
+      ${showVerify ? `<div class="row mt-6"><button class="btn btn-sm" type="button" data-action="verify-session" data-session="${esc(session.id)}">${esc(t("execute.verify"))}</button></div>` : ""}
       <div class="timeline-mini">
         ${["requested", "authorized", "running", "succeeded"].map((stage) => {
           const rank = ["requested", "authorized", "running", "succeeded", "failed", "cancelled", "rejected"].indexOf(status);
@@ -369,9 +406,7 @@ function renderSessions(sessions) {
 
 function renderEvaluate(state) {
   const c = state.case;
-  const operating = c.operating || {};
-  const outcomes = Object.values(operating.outcomes || {});
-  const outcome = outcomes[0] || null;
+  const outcome = c.outcome || null;
   const sessions = toArray(c.sessions);
   const events = [
     ...sessions.map((session) => ({
@@ -428,16 +463,15 @@ function renderAttribution(outcome) {
 
 function renderEvolve(state) {
   const c = state.case;
-  const releases = toArray(c.releases).length ? c.releases : state.releases;
-  const diff = state.atlas.diff || c.diff;
+  const boundVersion = c.entity && c.entity.model_version;
+  const releases = boundVersion ? [{ version: boundVersion, status: "entity-bound" }] : [];
   return `${lensIntro(state, "lens.evolve.title", "lens.evolve.copy")}
     <div class="lens-grid">
       <div class="stack">
         ${panel(t("evolve.releases"), t("evolve.releases.meta"), renderReleases(releases))}
-        ${panel(t("evolve.diff"), t("evolve.diff.meta"), diff ? diffRows(diff) : emptyState({ mark: "evolve", title: t("evolve.noDiff") }))}
+        ${panel(t("evolve.diff"), t("evolve.diff.meta"), emptyState({ mark: "evolve", title: t("evolve.noDiff") }))}
       </div>
       <div class="stack">
-        ${panel(t("evolve.proposals"), t("evolve.proposals.meta"), renderProposals(c.proposals, false))}
         <div class="boundary-note amber">${esc(t("evolve.boundary"))}</div>
       </div>
     </div>`;
@@ -456,19 +490,25 @@ function renderReleases(releases) {
   </div>`).join("")}</div>`;
 }
 
-function renderProposals(proposals, compact) {
+export function renderProposals(proposals, compact, canManage = false) {
   const items = toArray(proposals);
   if (!items.length) return emptyState({ mark: "evolve", title: compact ? t("define.noProposals") : t("evolve.noProposals") });
-  return `<div class="stack-6">${items.slice(0, 8).map((proposal) => `<div class="evidence-item">
+  return `<div class="stack-6">${items.slice(0, 8).map((proposal) => {
+    const patch = proposal.patch || (proposal.details && proposal.details.patch);
+    const hasPatch = patch && typeof patch === "object" && Object.keys(patch).length > 0;
+    const approved = String(proposal.status) === "approved";
+    const applyTitle = approved && !hasPatch ? ` title="${esc(t("evolve.patchMissing"))}"` : "";
+    return `<div class="evidence-item">
     <div class="evidence-glyph">${icon("evolve")}</div>
     <div>
       <div class="evidence-title">${esc(proposal.metric || proposal.id)} · ${esc(proposal.status || "—")}</div>
       <div class="evidence-meta">${esc(t("evaluate.variance"))} ${esc(fmtNumber(proposal.variance))} · ${esc(t("evaluate.actual"))} ${esc(fmtNumber(proposal.actual))} / ${esc(t("evaluate.target"))} ${esc(fmtNumber(proposal.target))}</div>
       <div class="evidence-meta">${esc(proposal.recommendation || "")}</div>
-      ${!compact ? `<div class="row mt-6">
+      ${!compact && canManage ? `<div class="row mt-6">
         <button class="btn btn-sm" type="button" data-action="decide-proposal" data-proposal="${esc(proposal.id)}">${esc(t("execute.recordDecision"))}</button>
-        <button class="btn btn-sm btn-ghost" type="button" data-action="apply-proposal" data-proposal="${esc(proposal.id)}" ${String(proposal.status) === "decided" ? "" : "disabled"}>${esc(t("evolve.change"))}</button>
+        <button class="btn btn-sm btn-ghost" type="button" data-action="apply-proposal" data-proposal="${esc(proposal.id)}" ${approved && hasPatch ? "" : "disabled"}${applyTitle}>${esc(t("evolve.change"))}</button>
       </div>` : ""}
     </div>
-  </div>`).join("")}</div>`;
+  </div>`;
+  }).join("")}</div>`;
 }

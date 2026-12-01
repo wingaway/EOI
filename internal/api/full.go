@@ -60,7 +60,7 @@ type FullBackend interface {
 	DispatchOperatingTaskWithInput(ctx context.Context, tenantID, taskID, requestID string, input map[string]any) (*operating.Task, []string, error)
 	StepOperatingObjective(ctx context.Context, tenantID, objectiveID string, conditions operating.ConditionContext) (*pg.OperatingStepResult, error)
 
-	EEPSessions(ctx context.Context, tenantID string) ([]eep.Session, error)
+	EEPSessions(ctx context.Context, tenantID, entityType, entityID string, limit int) ([]eep.Session, error)
 	EEPSession(ctx context.Context, tenantID, sessionID string) (*eep.Session, error)
 	TransitionEEPSession(ctx context.Context, tenantID, sessionID, action, actorID, reason string) (*eep.Session, error)
 	UnknownResults(ctx context.Context, tenantID string) ([]eep.UnknownResult, error)
@@ -137,8 +137,8 @@ func (s *Server) fullReady(w http.ResponseWriter) bool {
 	return true
 }
 
-func (s *Server) fullAuth(w http.ResponseWriter, r *http.Request, tenant, permission string) (*authnPrincipal, bool) {
-	p, ok := s.authn(w, r, tenant, permission)
+func (s *Server) fullAuth(w http.ResponseWriter, r *http.Request, tenant string, permissions ...string) (*authnPrincipal, bool) {
+	p, ok := s.authn(w, r, tenant, permissions...)
 	if !ok {
 		return nil, false
 	}

@@ -618,7 +618,7 @@ func buildAuthenticator(mode, token, actorID string, roles, permissions []string
 			roles = []string{"admin"}
 		}
 		if len(permissions) == 0 {
-			permissions = []string{"model.read", "model.manage", "entity.read", "entity.write", "grant.issue", "execution.request", "audit.read", "operating.read", "operating.manage", "capability.read", "capability.manage", "data.read", "data.manage", "agent.read", "agent.manage", "governance.read", "governance.manage", "governance.decide", "intelligence.read", "intelligence.manage", "intelligence.analyze", "organization.read", "organization.manage", "device.read", "device.manage", "capability.network.read", "capability.network.manage"}
+			permissions = []string{"model.read", "model.manage", "entity.read", "entity.write", "grant.issue", "execution.request", "execution.verify", "audit.read", "operating.read", "operating.manage", "capability.read", "capability.manage", "data.read", "data.manage", "agent.read", "agent.manage", "governance.read", "governance.manage", "governance.decide", "intelligence.read", "intelligence.manage", "intelligence.analyze", "organization.read", "organization.manage", "device.read", "device.manage", "capability.network.read", "capability.network.manage"}
 		}
 		return authn.StaticAuthenticator{Token: token, ActorType: "human", ActorID: actorID, Roles: roles, Permissions: permissions}, func() {}, nil
 	case "jwt":

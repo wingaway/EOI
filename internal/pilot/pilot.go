@@ -38,7 +38,7 @@ func Reset(ctx context.Context, svc *pg.Service, basePath string) (map[string]an
 		"entity.read", "entity.write", "model.read", "model.manage", "operating.read", "operating.manage",
 		"capability.read", "capability.manage", "data.read", "data.manage", "agent.read", "agent.manage",
 		"governance.read", "governance.manage", "audit.read",
-		"grant.issue", "execution.request", "billing.read",
+		"grant.issue", "execution.request", "execution.verify", "billing.read",
 		"clinic.confirm", "clinic.complete", "clinic.mark_no_show", "clinic.followup",
 	} {
 		if err := svc.SetRolePermission(ctx, Tenant, "admin", permission); err != nil {

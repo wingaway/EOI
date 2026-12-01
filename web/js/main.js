@@ -430,6 +430,31 @@ document.addEventListener("click", async (event) => {
       openExecuteModal(action.dataset.command, action.dataset.capability, action.dataset.risk);
       break;
     }
+    case "verify-session": {
+      openVerifyModal(action.dataset.session);
+      break;
+    }
+    case "decide-approval": {
+      try {
+        await apiPost(`/approvals/${encodeURIComponent(action.dataset.approval)}/decide`, { approved: action.dataset.approved === "true" });
+        toast(t("status.decided"));
+        await store.loadGovernance();
+      } catch (error) {
+        toast(error.message || t("toast.network"), "bad");
+      }
+      break;
+    }
+    case "revoke-grant": {
+      if (!window.confirm(t("execute.revokeConfirm"))) break;
+      try {
+        await apiPost(`/grants/${encodeURIComponent(action.dataset.grant)}/revoke`, { reason: "revoked from workbench" });
+        toast(t("execute.revokeGrant"));
+        await store.refreshCase();
+      } catch (error) {
+        toast(error.message || t("toast.network"), "bad");
+      }
+      break;
+    }
     case "decide-proposal": {
       openProposalDecisionModal(action.dataset.proposal);
       break;
@@ -657,7 +682,7 @@ function openDecisionModal(subject, risk = "") {
 function openAuthorizationModal(command, capability, risk, permission = "") {
   const c = store.state.case;
   const actor = store.state.auth.actor || "local";
-  const canIssue = store.state.auth.permissions.length === 0 || store.state.auth.permissions.includes("grant.issue");
+  const canIssue = toArray(store.state.auth && store.state.auth.permissions).includes("grant.issue");
   const expires = new Date(Date.now() + 60 * 60 * 1000);
   const localExpiry = new Date(expires.getTime() - expires.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
   openModal({
@@ -669,9 +694,10 @@ function openAuthorizationModal(command, capability, risk, permission = "") {
         <div class="field"><label>${esc(t("execute.capability"))}</label><input class="input" name="capability" value="${esc(capability || "—")}" readonly></div>
         <div class="field"><label>${esc(t("execute.permission"))}</label><input class="input" name="permission" value="${esc(permission || "—")}" readonly></div>
         <div class="field"><label>${esc(t("modal.risk"))}</label><input class="input" name="risk" value="${esc(risk || "—")}" readonly></div>
-        <div class="field"><label for="auth-scope">${esc(t("modal.scope"))}</label><input class="input" id="auth-scope" name="scope" value="${esc(`${c.entityType}:${c.entityId}`)}"></div>
-        <div class="field"><label for="auth-limits">${esc(t("modal.limits"))}</label><input class="input" id="auth-limits" name="limits" value="1 ${esc(t("unit.calls"))}"></div>
+        <div class="field"><label for="auth-scope">${esc(t("modal.scope"))}</label><input class="input" id="auth-scope" name="scope" value="${esc(`${c.entityType}/${c.entityId}`)}" readonly></div>
+        <div class="field"><label for="auth-limits">${esc(t("modal.limits"))}</label><input class="input" id="auth-limits" name="limits" type="number" min="1" step="1" value="1"></div>
         <div class="field"><label for="auth-expiry">${esc(t("modal.expiry"))}</label><input class="input" id="auth-expiry" name="expires_at" type="datetime-local" value="${esc(localExpiry)}"></div>
+        <div class="field"><label for="auth-approvals">${esc(t("modal.approvals"))}</label><input class="input" id="auth-approvals" name="approval_ids" placeholder="AP-1, AP-2"></div>
         <div class="field"><label>${esc(t("modal.requester"))}</label><input class="input" value="${esc(actor)}" readonly></div>
         <div class="field span-2"><div class="login-error hidden" data-form-error></div></div>
       </form>`,
@@ -701,6 +727,8 @@ function openAuthorizationModal(command, capability, risk, permission = "") {
           const data = new FormData(form);
           const grantId = `GR-${Date.now().toString(36).toUpperCase()}`;
           const expiresAt = data.get("expires_at") ? new Date(String(data.get("expires_at"))).toISOString() : new Date(Date.now() + 3600000).toISOString();
+          const maxCalls = Math.max(1, Number(data.get("limits") || 1));
+          const approvalIDs = String(data.get("approval_ids") || "").split(",").map((item) => item.trim()).filter(Boolean);
           issue.disabled = true;
           try {
             const issued = await apiPost("/grants", {
@@ -711,11 +739,16 @@ function openAuthorizationModal(command, capability, risk, permission = "") {
               actor_kind: "human",
               authorizer_id: actor,
               capability: String(data.get("capability") || ""),
+              command: String(data.get("command") || ""),
+              model_version: (c.entity && c.entity.model_version) || "",
               entity_type: c.entityType,
               entity_id: c.entityId,
               permission: String(data.get("permission") || ""),
               risk: String(data.get("risk") || ""),
-              max_calls: 1,
+              scope: { resource: String(data.get("scope") || `${c.entityType}/${c.entityId}`) },
+              limits: { max_calls: maxCalls, max_risk: String(data.get("risk") || "") },
+              approval_ids: approvalIDs,
+              max_calls: maxCalls,
               expires_at: expiresAt
             });
             const issuedId = String((issued && (issued.grant_id || issued.id)) || grantId);
@@ -730,6 +763,7 @@ function openAuthorizationModal(command, capability, risk, permission = "") {
             });
             closeModal();
             toast(t("execute.grantIssued"));
+            await store.refreshCase();
           } catch (error) {
             showFormError(root, `${t("execute.grantFailed")} ${error.message || ""}`);
             issue.disabled = false;
@@ -740,11 +774,23 @@ function openAuthorizationModal(command, capability, risk, permission = "") {
   });
 }
 
+function activeGrantFor(command) {
+  const now = Date.now();
+  const actor = store.state.auth.actor || "";
+  return toArray(store.state.case.grants).find((grant) => {
+    if (String(grant.command || "") !== String(command || "")) return false;
+    if (actor && grant.actor_id && grant.actor_id !== actor) return false;
+    if (grant.revoked_at) return false;
+    if (grant.not_before && new Date(grant.not_before).getTime() > now) return false;
+    if (grant.expires_at && new Date(grant.expires_at).getTime() <= now) return false;
+    if (Number(grant.max_calls || 0) > 0 && Number(grant.used || 0) >= Number(grant.max_calls)) return false;
+    return true;
+  }) || null;
+}
+
 function openExecuteModal(command, capability, risk) {
   const c = store.state.case;
-  const granted = toArray(c.authorizationRequests).find((item) => item.status === "granted"
-    && (!item.command || item.command === command)
-    && (!item.capability || item.capability === capability));
+  const granted = activeGrantFor(command);
   const actor = store.state.auth.actor || "local";
   openModal({
     title: `${t("execute.execute")} · ${command || "—"}`,
@@ -767,6 +813,11 @@ function openExecuteModal(command, capability, risk) {
         const button = root.querySelector(`[form="execute-form"]`);
         if (button) button.disabled = true;
         try {
+          const visible = c.view && c.view.values && typeof c.view.values === "object" ? c.view.values : {};
+          const attributes = {};
+          for (const [key, value] of Object.entries(visible)) {
+            if (key !== "state") attributes[key] = value;
+          }
           await apiPost("/execute", {
             request_id: `REQ-${Date.now().toString(36).toUpperCase()}`,
             requester_id: actor,
@@ -775,7 +826,7 @@ function openExecuteModal(command, capability, risk) {
             entity_type: c.entityType,
             entity_id: c.entityId,
             command: command || "",
-            attributes: c.entity && c.entity.attributes ? c.entity.attributes : {}
+            attributes
           });
           closeModal();
           toast(t("execute.executed"));
@@ -789,8 +840,48 @@ function openExecuteModal(command, capability, risk) {
   });
 }
 
+function openVerifyModal(sessionID) {
+  const session = toArray(store.state.case.sessions).find((item) => item.id === sessionID);
+  openModal({
+    title: t("modal.verifyTitle"),
+    eyebrow: t("execute.verify"),
+    body: `<div class="boundary-note">${esc(t("modal.verifyCopy"))}</div>
+      <form id="verify-form" class="form-grid">
+        <div class="field span-2"><label>${esc(t("execute.sessions"))}</label><input class="input" value="${esc(session ? (session.command || session.id) : sessionID)}" readonly></div>
+        <div class="field"><label for="verify-result">${esc(t("modal.businessResult"))}</label><select class="select" id="verify-result" name="business_result"><option value="met">${esc(t("modal.met"))}</option><option value="not_met">${esc(t("modal.notMet"))}</option></select></div>
+        <div class="field span-2"><label for="verify-note">${esc(t("modal.rationale"))}</label><textarea class="textarea" id="verify-note" name="note"></textarea></div>
+        <div class="field span-2"><div class="login-error hidden" data-form-error></div></div>
+      </form>`,
+    footer: `<span class="modal-note">${esc(t("execute.boundary"))}</span>
+      <button class="btn btn-ghost" type="button" data-close="modal">${esc(t("modal.cancel"))}</button>
+      <button class="btn btn-primary" type="submit" form="verify-form">${esc(t("modal.record"))}</button>`,
+    onMount(root) {
+      root.querySelector("#verify-form").addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const data = new FormData(event.target);
+        try {
+          await apiPost(`/eep/sessions/${encodeURIComponent(sessionID)}/verify`, {
+            business_result: String(data.get("business_result") || "met"),
+            note: String(data.get("note") || "")
+          });
+          closeModal();
+          toast(t("execute.verify"));
+          await store.refreshCase();
+        } catch (error) {
+          showFormError(root, error.message || t("toast.network"));
+        }
+      });
+    }
+  });
+}
+
+function findProposal(proposalId) {
+  return [...toArray(store.state.case.proposals), ...toArray(store.state.atlas.proposals)]
+    .find((item) => item.id === proposalId) || null;
+}
+
 function openProposalDecisionModal(proposalId) {
-  const proposal = toArray(store.state.case.proposals).find((item) => item.id === proposalId);
+  const proposal = findProposal(proposalId);
   if (!proposal) return;
   openModal({
     title: t("modal.decisionTitle"),
@@ -814,7 +905,7 @@ function openProposalDecisionModal(proposalId) {
           });
           closeModal();
           toast(t("execute.decisionSaved"));
-          await store.refreshCase();
+          await store.loadAtlas();
         } catch (error) {
           showFormError(root, error.message || t("toast.network"));
         }
@@ -824,37 +915,36 @@ function openProposalDecisionModal(proposalId) {
 }
 
 function openApplyProposalModal(proposalId) {
+  const proposal = findProposal(proposalId);
+  if (!proposal) return;
+  const candidate = proposal.patch || (proposal.details && proposal.details.patch) || null;
+  if (!candidate || typeof candidate !== "object" || Array.isArray(candidate) || Object.keys(candidate).length === 0) {
+    toast(t("evolve.patchMissing"), "bad");
+    return;
+  }
   openModal({
     title: t("evolve.change"),
     eyebrow: t("evolve.proposals"),
     body: `<div class="boundary-note rust">${esc(t("evolve.boundary"))}</div>
+      <div class="tiny muted mb-6">${esc(t("evolve.patchReadonly"))}</div>
       <form id="apply-form" class="form-grid">
-        <div class="field span-2"><label for="apply-patch">${esc(t("evolve.patch"))}</label><textarea class="textarea mono" id="apply-patch" name="patch" placeholder='{"target": 42}' required>{"target": 42}</textarea></div>
+        <div class="field span-2"><label for="apply-patch">${esc(t("evolve.patch"))}</label><textarea class="textarea mono" id="apply-patch" name="patch" readonly required>${esc(JSON.stringify(candidate, null, 2))}</textarea></div>
         <div class="field span-2"><div class="login-error hidden" data-form-error></div></div>
       </form>`,
     footer: `<span class="modal-note">${esc(t("define.boundary"))}</span><button class="btn btn-ghost" type="button" data-close="modal">${esc(t("modal.cancel"))}</button><button class="btn btn-primary" type="submit" form="apply-form">${esc(t("evolve.change"))}</button>`,
     onMount(root) {
       root.querySelector("#apply-form").addEventListener("submit", async (event) => {
         event.preventDefault();
-        const data = new FormData(event.target);
-        let patch;
+        const button = root.querySelector(`[form="apply-form"]`);
+        if (button) button.disabled = true;
         try {
-          patch = JSON.parse(String(data.get("patch") || "{}"));
-        } catch {
-          showFormError(root, t("evolve.invalidJson"));
-          return;
-        }
-        if (!patch || typeof patch !== "object" || Array.isArray(patch) || Object.keys(patch).length === 0) {
-          showFormError(root, t("evolve.patchRequired"));
-          return;
-        }
-        try {
-          await apiPost(`/operating/model-change-proposals/${encodeURIComponent(proposalId)}/apply`, { patch });
+          await apiPost(`/operating/model-change-proposals/${encodeURIComponent(proposalId)}/apply`, { patch: candidate });
           closeModal();
           toast(t("evolve.change"));
-          await store.refreshCase();
+          await store.loadAtlas();
         } catch (error) {
           showFormError(root, error.message || t("toast.network"));
+          if (button) button.disabled = false;
         }
       });
     }

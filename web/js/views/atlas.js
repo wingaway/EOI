@@ -2,6 +2,7 @@ import { asOf, esc, short, toArray } from "../format.js";
 import { t } from "../i18n.js";
 import { icon, emptyState } from "../dom.js";
 import { capabilityMatrix, diffRows, riskProfile } from "../charts.js";
+import { renderProposals } from "./lenses.js";
 
 export function renderAtlas(state) {
   const pkg = state.pkg || {};
@@ -87,6 +88,13 @@ export function renderAtlas(state) {
             <div class="panel-meta">${esc(t("evolve.diff.meta"))}</div>
           </div>
           <div class="panel-body">${atlas.diff ? diffRows(atlas.diff) : emptyState({ mark: "evolve", title: t("evolve.noDiff") })}</div>
+        </section>
+        <section class="panel">
+          <div class="panel-head">
+            <div class="panel-title">${esc(t("evolve.proposals"))}</div>
+            <div class="panel-meta">${esc(t("evolve.proposals.meta"))}</div>
+          </div>
+          <div class="panel-body">${renderProposals(atlas.proposals, false, toArray(state.auth && state.auth.permissions).includes("operating.manage"))}</div>
         </section>
         <section class="panel">
           <div class="panel-head">

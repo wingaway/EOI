@@ -96,7 +96,7 @@
     {
       "id": "grow_revenue",
       "name": "Grow Revenue",
-      "owner": "owner",
+      "owner": "human:sales-owner",
       "capability": "sales.confirm",
       "metric": "revenue",
       "target": 100000

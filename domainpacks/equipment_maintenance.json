@@ -98,7 +98,7 @@
     {
       "id": "reduce_downtime",
       "name": "Reduce Downtime",
-      "owner": "owner",
+      "owner": "human:maintenance-owner",
       "capability": "maintenance.schedule",
       "metric": "downtime_hours",
       "target": 8

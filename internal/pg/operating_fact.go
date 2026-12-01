@@ -166,6 +166,10 @@ func (s *Service) ProposeModelChangeFromOutcome(ctx context.Context, tenantID, a
 			break
 		}
 	}
+	details := map[string]any{}
+	if recommendation == "review_target" || recommendation == "review_target_and_guardrails" {
+		details["patch"] = map[string]any{"target": outcome.Actual}
+	}
 	proposal := &operating.ModelChangeProposal{
 		ID:             fmt.Sprintf("proposal:%s:%d", objectiveID, time.Now().UTC().UnixNano()),
 		TenantID:       tenantID,
@@ -178,14 +182,16 @@ func (s *Service) ProposeModelChangeFromOutcome(ctx context.Context, tenantID, a
 		Status:         "proposed",
 		Recommendation: recommendation,
 		CreatedAt:      time.Now().UTC(),
+		Details:        details,
 	}
+	detailsRaw, _ := json.Marshal(details)
 	err = TenantTx(ctx, s.pool, tenantID, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `INSERT INTO eoi_core.model_change_proposal
-			(tenant_id, proposal_id, objective_id, goal_id, metric_id, actual, target, variance, status, recommendation, created_at)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+			(tenant_id, proposal_id, objective_id, goal_id, metric_id, actual, target, variance, status, recommendation, details, created_at)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb,$12)`,
 			tenantID, proposal.ID, proposal.ObjectiveID, proposal.GoalID, proposal.Metric,
 			proposal.Actual, proposal.Target, proposal.Variance, proposal.Status,
-			proposal.Recommendation, proposal.CreatedAt)
+			proposal.Recommendation, string(detailsRaw), proposal.CreatedAt)
 		return err
 	})
 	if err != nil {

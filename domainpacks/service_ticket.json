@@ -95,7 +95,7 @@
     {
       "id": "reduce_resolution_time",
       "name": "Reduce Resolution Time",
-      "owner": "owner",
+      "owner": "human:service-owner",
       "capability": "service.resolve",
       "metric": "resolution_hours",
       "target": 24

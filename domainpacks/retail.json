@@ -40,7 +40,7 @@
     {"id": "sell_through", "name": "Sell-through", "unit": "%", "target": 85}
   ],
   "goals": [
-    {"id": "retail_availability", "name": "Keep shelves available", "owner": "retail-owner", "capability": "retail.replenish", "metric": "stockout_rate", "target": 2}
+    {"id": "retail_availability", "name": "Keep shelves available", "owner": "human:retail-owner", "capability": "retail.replenish", "metric": "stockout_rate", "target": 2}
   ],
   "events": [
     {"id": "retail.approved", "name": "Replenishment approved", "entity": "Replenishment", "command": "ApproveReplenishment", "type": "Replenishment.Approved", "required_fields": ["store_id", "sku", "quantity"]},

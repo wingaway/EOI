@@ -391,9 +391,16 @@ func (s *Service) IssueGrant(ctx context.Context, actor governance.Identity, g e
 		if err != nil {
 			return err
 		}
-		cmd, found := commandForGrant(compiled.Package, g.EntityType, g.Permission, g.Capability)
+		cmd, found := commandForGrant(compiled.Package, g.EntityType, g.Permission, g.Capability, g.Command)
 		if !found {
-			return fmt.Errorf("%w: no command maps permission %s on %s", eep.ErrPolicy, g.Permission, g.EntityType)
+			return fmt.Errorf("%w: grant must name exactly one command mapping permission %s on %s", eep.ErrPolicy, g.Permission, g.EntityType)
+		}
+		g.Command = cmd.Name
+		if g.ModelVersion == "" {
+			g.ModelVersion = version
+		}
+		if g.ModelVersion != version {
+			return fmt.Errorf("%w: grant model version %s is not active %s", eep.ErrGrantScope, g.ModelVersion, version)
 		}
 		assessment := risk.Classify(cmd.Risk, g.Scope.AmountCents, g.ActorKind, g.Scope.DataClasses, cmd.RequiresApproval)
 		if risk.AtLeast(assessment.Class, risk.R3) || cmd.RequiresApproval {
@@ -415,6 +422,7 @@ func (s *Service) IssueGrant(ctx context.Context, actor governance.Identity, g e
 		}
 		g.RiskClass = assessment.Class
 		g.RiskReasons = assessment.Reasons
+		g.Risk = cmd.Risk
 		if g.Risk == "" || !risk.AtLeast(g.Risk, assessment.Class) {
 			g.Risk = assessment.Class
 		}
@@ -441,15 +449,16 @@ func (s *Service) IssueGrant(ctx context.Context, actor governance.Identity, g e
 		approvalsRaw, _ := json.Marshal(g.ApprovalIDs)
 		if _, err := tx.Exec(ctx, `INSERT INTO eoi_core.grant_record
 			(tenant_id, grant_id, owner_id, owner_kind, actor_id, actor_kind, issuer_id, authorizer_id,
-			 capability, entity_type, entity_id, permission, risk, risk_class, risk_reasons, scope, limits,
+			 capability, command, model_version, entity_type, entity_id, permission, risk, risk_class, risk_reasons, scope, limits,
 			 max_calls, expires_at, not_before, approval_id, approval_ids, required_approvals, decision_id, policy_version,
 			 delegated_from, delegation_depth, signature, signature_key_id, used_amount_cents)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15::jsonb,$16::jsonb,$17::jsonb,$18,$19,
-			        NULLIF($20,'0001-01-01 00:00:00+00'::timestamptz),$21,$22::jsonb,$23,$24,$25,$26,$27,$28,$29,$30)`,
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17::jsonb,$18::jsonb,$19::jsonb,$20,$21,
+			        NULLIF($22,'0001-01-01 00:00:00+00'::timestamptz),$23,$24::jsonb,$25,$26,$27,$28,$29,$30,$31,$32)`,
 			g.TenantID, g.ID, g.OwnerID, g.OwnerKind, g.ActorID, g.ActorKind, g.IssuerID, g.AuthorizerID,
-			g.Capability, g.EntityType, g.EntityID, g.Permission, g.Risk, g.RiskClass, reasonsRaw, scopeRaw, limitsRaw,
-			g.MaxCalls, g.ExpiresAt, g.NotBefore, g.ApprovalID, approvalsRaw, g.RequiredApprovals, g.DecisionID, g.PolicyVersion,
-			g.DelegatedFrom, g.DelegationDepth, g.Signature, g.SignatureKeyID, g.UsedAmountCents); err != nil {
+			g.Capability, g.Command, g.ModelVersion, g.EntityType, g.EntityID, g.Permission, g.Risk, g.RiskClass,
+			reasonsRaw, scopeRaw, limitsRaw, g.MaxCalls, g.ExpiresAt, g.NotBefore, g.ApprovalID, approvalsRaw,
+			g.RequiredApprovals, g.DecisionID, g.PolicyVersion, g.DelegatedFrom, g.DelegationDepth,
+			g.Signature, g.SignatureKeyID, g.UsedAmountCents); err != nil {
 			if uniqueViolation(err) {
 				return fmt.Errorf("%w: duplicate grant %s", eep.ErrPolicy, g.ID)
 			}
@@ -471,13 +480,33 @@ func (s *Service) IssueGrant(ctx context.Context, actor governance.Identity, g e
 	return stored, nil
 }
 
-func commandForGrant(pkg kernel.Package, entity, permission, capability string) (kernel.Command, bool) {
-	for _, cmd := range pkg.Commands {
-		if cmd.Entity == entity && cmd.Permission == permission && (capability == "" || cmd.Capability == capability) {
-			return cmd, true
-		}
+func commandForGrant(pkg kernel.Package, entity, permission, capability, command string) (kernel.Command, bool) {
+	matches := commandsForGrant(pkg, entity, permission, capability, command)
+	if len(matches) != 1 {
+		return kernel.Command{}, false
 	}
-	return kernel.Command{}, false
+	return matches[0], true
+}
+
+func commandsForGrant(pkg kernel.Package, entity, permission, capability, command string) []kernel.Command {
+	out := []kernel.Command{}
+	for _, cmd := range pkg.Commands {
+		if cmd.Entity != entity || cmd.Permission != permission {
+			continue
+		}
+		if capability != "" && cmd.Capability != capability {
+			continue
+		}
+		if command != "" && cmd.Name != command {
+			continue
+		}
+		out = append(out, cmd)
+	}
+	if permission == "entity.write" && (command == "UpdateAttributes" || (command == "" && len(out) == 0)) && (capability == "" || capability == "entity.update") {
+		out = append(out, kernel.Command{Name: "UpdateAttributes", Entity: entity, Capability: "entity.update",
+			Permission: "entity.write", Risk: "R2", From: []string{"*"}, To: "*"})
+	}
+	return out
 }
 
 func requireApprovalTx(ctx context.Context, tx pgx.Tx, g eep.Grant) (string, error) {
@@ -705,6 +734,7 @@ func (s *Service) Execute(ctx context.Context, req eep.Request) (*eep.Result, er
 				version = nodeModel
 			}
 		}
+		req.ModelVersion = version
 		c, err := s.loadModelTx(ctx, tx, req.TenantID, version)
 		if err != nil {
 			return err
@@ -753,8 +783,30 @@ func (s *Service) Execute(ctx context.Context, req eep.Request) (*eep.Result, er
 		if g.ActorID != req.Actor.ID || g.Capability != req.Capability || g.EntityType != req.EntityType || g.EntityID != req.EntityID {
 			return fmt.Errorf("%w: grant %s", eep.ErrGrantScope, g.ID)
 		}
-		if updateForm && g.Permission != "entity.write" {
-			return fmt.Errorf("%w: form grant must use entity.write", eep.ErrGrantScope)
+		if updateForm {
+			if g.Permission != "entity.write" || g.Command != "UpdateAttributes" || g.Capability != "entity.update" {
+				return fmt.Errorf("%w: form grant must be bound to UpdateAttributes", eep.ErrGrantScope)
+			}
+		} else {
+			if g.Command == "" {
+				matches := commandsForGrant(c.Package, req.EntityType, g.Permission, g.Capability, "")
+				if len(matches) != 1 {
+					return fmt.Errorf("%w: legacy grant %s does not name a command", eep.ErrGrantScope, g.ID)
+				}
+			}
+			if g.Command != "" && g.Command != cmd.Name {
+				return fmt.Errorf("%w: grant %s is bound to %s, not %s", eep.ErrGrantScope, g.ID, g.Command, cmd.Name)
+			}
+			if g.Capability != cmd.Capability || g.Permission != cmd.Permission {
+				return fmt.Errorf("%w: grant %s command %s does not match capability/permission", eep.ErrGrantScope, g.ID, cmd.Name)
+			}
+		}
+		if g.ModelVersion == "" {
+			if !s.allowLegacyGrants {
+				return fmt.Errorf("%w: grant %s has no model version", eep.ErrGrantScope, g.ID)
+			}
+		} else if g.ModelVersion != version {
+			return fmt.Errorf("%w: grant model %s is not active %s", eep.ErrGrantScope, g.ModelVersion, version)
 		}
 		now := time.Now().UTC()
 		if (!g.NotBefore.IsZero() && now.Before(g.NotBefore)) || now.After(g.ExpiresAt) || g.Used >= g.MaxCalls || g.RevokedAt != nil {
@@ -917,7 +969,7 @@ func (s *Service) Execute(ctx context.Context, req eep.Request) (*eep.Result, er
 			State: cmd.To, Event: ev,
 			Accountability: eep.Accountability{
 				RequesterID: req.RequesterID, ActorID: req.Actor.ID, AuthorizerID: g.AuthorizerID, OwnerID: g.OwnerID,
-				GrantID: g.ID, Capability: g.Capability, Permission: g.Permission,
+				GrantID: g.ID, Capability: g.Capability, Command: cmd.Name, Permission: g.Permission, ModelVersion: version,
 			},
 			At: at,
 		}
@@ -1186,34 +1238,28 @@ func (s *Service) appendDenialAudit(ctx context.Context, req eep.Request, cause 
 	return s.AppendAudit(ctx, governance.AuditEntry{TenantID: req.TenantID, ActorID: req.Actor.ID, Action: "execute", Subject: req.ID, Result: result})
 }
 
-func selectGrantTx(ctx context.Context, tx pgx.Tx, tenantID, grantID string) (*eep.Grant, error) {
-	g := &eep.Grant{}
+type grantScanner interface {
+	Scan(dest ...any) error
+}
+
+func scanGrant(scanner grantScanner, tenantID string) (*eep.Grant, error) {
+	g := &eep.Grant{TenantID: tenantID}
 	var revoked time.Time
 	var notBefore time.Time
 	var scopeRaw, limitsRaw, reasonsRaw, approvalsRaw []byte
-	err := tx.QueryRow(ctx, `SELECT grant_id, owner_id, owner_kind, actor_id, COALESCE(actor_kind,''),
-		COALESCE(issuer_id,''), COALESCE(authorizer_id,''), capability, entity_type, entity_id, permission,
-		risk, COALESCE(risk_class,''), COALESCE(risk_reasons,'[]'::jsonb), COALESCE(scope,'{}'::jsonb),
-		COALESCE(limits,'{}'::jsonb), max_calls, used, COALESCE(used_amount_cents,0),
-		expires_at, COALESCE(not_before, '0001-01-01 00:00:00+00'::timestamptz),
-		COALESCE(approval_id,''), COALESCE(approval_ids,'[]'::jsonb), COALESCE(required_approvals,0),
-		COALESCE(decision_id,''), COALESCE(policy_version,''), COALESCE(delegated_from,''), COALESCE(delegation_depth,0),
-		COALESCE(signature,''), COALESCE(signature_key_id,''),
-		COALESCE(revoked_at, '0001-01-01 00:00:00+00'::timestamptz)
-		FROM eoi_core.grant_record WHERE tenant_id=$1 AND grant_id=$2 FOR UPDATE`, tenantID, grantID).
-		Scan(&g.ID, &g.OwnerID, &g.OwnerKind, &g.ActorID, &g.ActorKind, &g.IssuerID, &g.AuthorizerID,
-			&g.Capability, &g.EntityType, &g.EntityID, &g.Permission, &g.Risk, &g.RiskClass, &reasonsRaw, &scopeRaw, &limitsRaw,
-			&g.MaxCalls, &g.Used, &g.UsedAmountCents, &g.ExpiresAt, &notBefore,
-			&g.ApprovalID, &approvalsRaw, &g.RequiredApprovals,
-			&g.DecisionID, &g.PolicyVersion, &g.DelegatedFrom, &g.DelegationDepth,
-			&g.Signature, &g.SignatureKeyID, &revoked)
+	err := scanner.Scan(&g.ID, &g.OwnerID, &g.OwnerKind, &g.ActorID, &g.ActorKind, &g.IssuerID, &g.AuthorizerID,
+		&g.Capability, &g.Command, &g.ModelVersion, &g.EntityType, &g.EntityID, &g.Permission,
+		&g.Risk, &g.RiskClass, &reasonsRaw, &scopeRaw, &limitsRaw,
+		&g.MaxCalls, &g.Used, &g.UsedAmountCents, &g.ExpiresAt, &notBefore,
+		&g.ApprovalID, &approvalsRaw, &g.RequiredApprovals,
+		&g.DecisionID, &g.PolicyVersion, &g.DelegatedFrom, &g.DelegationDepth,
+		&g.Signature, &g.SignatureKeyID, &revoked)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, fmt.Errorf("%w: %s", eep.ErrNoGrant, grantID)
+		return nil, fmt.Errorf("%w: grant", eep.ErrNoGrant)
 	}
 	if err != nil {
 		return nil, err
 	}
-	g.TenantID = tenantID
 	if !revoked.IsZero() {
 		g.RevokedAt = &revoked
 	}
@@ -1236,6 +1282,84 @@ func selectGrantTx(ctx context.Context, tx pgx.Tx, tenantID, grantID string) (*e
 		g.ApprovalIDs = []string{g.ApprovalID}
 	}
 	return g, nil
+}
+
+func selectGrantTx(ctx context.Context, tx pgx.Tx, tenantID, grantID string) (*eep.Grant, error) {
+	row := tx.QueryRow(ctx, `SELECT grant_id, owner_id, owner_kind, actor_id, COALESCE(actor_kind,''),
+		COALESCE(issuer_id,''), COALESCE(authorizer_id,''), capability, COALESCE(command,''), COALESCE(model_version,''),
+		entity_type, entity_id, permission, risk, COALESCE(risk_class,''), COALESCE(risk_reasons,'[]'::jsonb),
+		COALESCE(scope,'{}'::jsonb), COALESCE(limits,'{}'::jsonb), max_calls, used, COALESCE(used_amount_cents,0),
+		expires_at, COALESCE(not_before, '0001-01-01 00:00:00+00'::timestamptz),
+		COALESCE(approval_id,''), COALESCE(approval_ids,'[]'::jsonb), COALESCE(required_approvals,0),
+		COALESCE(decision_id,''), COALESCE(policy_version,''), COALESCE(delegated_from,''), COALESCE(delegation_depth,0),
+		COALESCE(signature,''), COALESCE(signature_key_id,''),
+		COALESCE(revoked_at, '0001-01-01 00:00:00+00'::timestamptz)
+		FROM eoi_core.grant_record WHERE tenant_id=$1 AND grant_id=$2 FOR UPDATE`, tenantID, grantID)
+	g, err := scanGrant(row, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	return g, nil
+}
+
+func (s *Service) ListGrants(ctx context.Context, tenantID, entityType, entityID string, limit int) ([]eep.Grant, error) {
+	if limit <= 0 || limit > 500 {
+		limit = 100
+	}
+	out := []eep.Grant{}
+	err := TenantTx(ctx, s.pool, tenantID, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `SELECT grant_id, owner_id, owner_kind, actor_id, COALESCE(actor_kind,''),
+			COALESCE(issuer_id,''), COALESCE(authorizer_id,''), capability, COALESCE(command,''), COALESCE(model_version,''),
+			entity_type, entity_id, permission, risk, COALESCE(risk_class,''), COALESCE(risk_reasons,'[]'::jsonb),
+			COALESCE(scope,'{}'::jsonb), COALESCE(limits,'{}'::jsonb), max_calls, used, COALESCE(used_amount_cents,0),
+			expires_at, COALESCE(not_before, '0001-01-01 00:00:00+00'::timestamptz),
+			COALESCE(approval_id,''), COALESCE(approval_ids,'[]'::jsonb), COALESCE(required_approvals,0),
+			COALESCE(decision_id,''), COALESCE(policy_version,''), COALESCE(delegated_from,''), COALESCE(delegation_depth,0),
+			COALESCE(signature,''), COALESCE(signature_key_id,''),
+			COALESCE(revoked_at, '0001-01-01 00:00:00+00'::timestamptz)
+			FROM eoi_core.grant_record
+			WHERE tenant_id=$1 AND ($2='' OR entity_type=$2) AND ($3='' OR entity_id=$3)
+			ORDER BY created_at DESC LIMIT $4`, tenantID, entityType, entityID, limit)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			g, err := scanGrant(rows, tenantID)
+			if err != nil {
+				return err
+			}
+			out = append(out, *g)
+		}
+		return rows.Err()
+	})
+	return out, err
+}
+
+func (s *Service) RevokeGrant(ctx context.Context, tenantID, grantID, actorID, reason string) error {
+	if strings.TrimSpace(actorID) == "" {
+		return fmt.Errorf("%w: revoking actor is required", eep.ErrPolicy)
+	}
+	return TenantTx(ctx, s.pool, tenantID, func(tx pgx.Tx) error {
+		g, err := selectGrantTx(ctx, tx, tenantID, grantID)
+		if err != nil {
+			return err
+		}
+		if actorID != g.IssuerID && actorID != g.AuthorizerID && actorID != g.OwnerID {
+			return fmt.Errorf("%w: actor is not accountable for grant %s", eep.ErrGrantScope, grantID)
+		}
+		if g.RevokedAt != nil {
+			return nil
+		}
+		if _, err := tx.Exec(ctx, `UPDATE eoi_core.grant_record SET revoked_at=now() WHERE tenant_id=$1 AND grant_id=$2`, tenantID, grantID); err != nil {
+			return err
+		}
+		detail := reason
+		if detail == "" {
+			detail = "operator revoked grant"
+		}
+		return appendAuditTx(ctx, tx, governance.AuditEntry{TenantID: tenantID, ActorID: actorID, Action: "grant.revoke", Subject: grantID, Result: "revoked:" + detail})
+	})
 }
 
 func hasPermissionTx(ctx context.Context, tx pgx.Tx, tenantID string, roles []string, permission string) (bool, error) {

@@ -19,6 +19,12 @@ The interaction layer is an independent architecture layer between the enterpris
 
 The interaction layer MAY request a business action. It MUST NOT execute that action itself. It MAY display an inference. It MUST NOT promote the inference to a confirmed enterprise fact. It MAY present an authorization entry point. It MUST NOT create authority.
 
+### 1.1 Implementation status
+
+This document is the target architecture for EOI-IL. The current `/workspace/` is a first-party, model-grounded renderer. It reads model, entity, workspace, grant, session and proposal APIs directly; it does not persist `interaction_*` records and does not expose `/intents`, `/contexts`, `/targets`, `/presentations`, `/actions`, `/sessions`, `/participations`, `/events`, `/proactive` or `/feedback`.
+
+The workbench therefore MUST NOT claim EOI-IL conformance. The boundary is declared in [20 · Web Workbench Contract](20-web-workbench.md). Implementing the persistence and endpoints in this document is a tracked backlog item, not an implied capability of the direct renderer.
+
 ## 2. Core object model
 
 Seven objects form the semantic core. They are logical concepts, not necessarily seven services.
@@ -224,10 +230,12 @@ Action types MUST include at least: `Navigation`, `Query`, `Interaction`, `Model
 ### 7.1 Action lifecycle
 
 ```
-Proposed → Submitted → Validated → Authorization Pending
+Draft → Proposed → Decided → Authorization Pending
 → Authorized → Executing → Result Pending Verification
-→ Completed / Failed / Rejected / Cancelled
+→ Verified / Failed / Rejected / Cancelled
 ```
+
+`Draft` and `Decided` are interaction states, not persisted EEP session statuses. The server session uses the [04](04-execution-protocol-eep.md) machine (`requested`, `authorized`, `running`, `waiting`, `suspended`, `succeeded`, `failed`, `cancelled`, `rejected`). `Result Pending Verification` is the `succeeded` session whose `verification_status` is still `unverified`; only an independent verifier can move it to `Verified` with `business_result=met` or to a recorded `not_met`. The client MUST NOT collapse these states.
 
 Read-only queries may take a shorter path. Model changes, payments and material transactions MUST traverse validation, authorization and verification appropriate to their risk.
 

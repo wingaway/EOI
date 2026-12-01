@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"eoi/internal/eep"
+	"eoi/internal/governance"
 )
 
 func eepSessionID(tenantID, requestID string) string {
@@ -32,10 +33,10 @@ func recordEEPSessionTx(ctx context.Context, tx pgx.Tx, req eep.Request, res *ee
 		return err
 	}
 	rawRequest, _ := json.Marshal(req)
-	var previous string
+	var previous, previousVerification, previousResult string
 	existing := false
-	if err := tx.QueryRow(ctx, `SELECT status FROM eoi_core.eep_session
-		WHERE tenant_id=$1 AND session_id=$2 FOR UPDATE`, req.TenantID, sessionID).Scan(&previous); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT status, verification_status, business_result FROM eoi_core.eep_session
+		WHERE tenant_id=$1 AND session_id=$2 FOR UPDATE`, req.TenantID, sessionID).Scan(&previous, &previousVerification, &previousResult); err != nil {
 		if !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}
@@ -47,10 +48,14 @@ func recordEEPSessionTx(ctx context.Context, tx pgx.Tx, req eep.Request, res *ee
 		RequesterID: res.Accountability.RequesterID, ActorID: req.Actor.ID,
 		AuthorizerID: res.Accountability.AuthorizerID, OwnerID: res.Accountability.OwnerID,
 		AdapterKind: kind, Capability: req.Capability, EntityType: req.EntityType, EntityID: req.EntityID,
-		Command: req.Command, Status: eep.SessionRequested, State: res.State, CreatedAt: now, UpdatedAt: now,
+		Command: req.Command, ModelVersion: res.Accountability.ModelVersion, Status: eep.SessionRequested, State: res.State, CreatedAt: now, UpdatedAt: now,
 	}
 	sess.BusinessResult = "unverified"
 	sess.VerificationStatus = "unverified"
+	if existing && previousVerification == "verified" {
+		sess.BusinessResult = previousResult
+		sess.VerificationStatus = previousVerification
+	}
 	events := []eep.Event{}
 	if !existing {
 		sess.Events = []eep.Event{{Seq: 1, Type: eep.SessionRequested, Detail: req.ID, At: now}}
@@ -79,22 +84,23 @@ func recordEEPSessionTx(ctx context.Context, tx pgx.Tx, req eep.Request, res *ee
 			grant_id=$3, requester_id=$4, actor_id=$5, authorizer_id=$6, owner_id=$7, adapter_kind=$8,
 			capability=$9, entity_type=$10, entity_id=$11, command=$12, status=$13, state=$14,
 			execution_status='success', business_result=$15, verification_status=$16, confidence=$17,
-			error_code='', result_json=$18::jsonb, request_payload=$20::jsonb, wait_reason='', lease_until=NULL, updated_at=$19
+			error_code='', result_json=$18::jsonb, request_payload=$20::jsonb, wait_reason='', lease_until=NULL, updated_at=$19,
+			model_version=$21
 			WHERE tenant_id=$1 AND session_id=$2`,
 			req.TenantID, sessionID, res.Accountability.GrantID, res.Accountability.RequesterID,
 			req.Actor.ID, res.Accountability.AuthorizerID, res.Accountability.OwnerID, kind,
 			req.Capability, req.EntityType, req.EntityID, req.Command, sess.Status, res.State,
-			sess.BusinessResult, sess.VerificationStatus, sess.Confidence, rawResult, now, rawRequest); err != nil {
+			sess.BusinessResult, sess.VerificationStatus, sess.Confidence, rawResult, now, rawRequest, sess.ModelVersion); err != nil {
 			return err
 		}
 	} else if _, err := tx.Exec(ctx, `INSERT INTO eoi_core.eep_session
 		(tenant_id, session_id, request_id, grant_id, requester_id, actor_id, authorizer_id, owner_id, adapter_kind,
-		 capability, entity_type, entity_id, command, status, state, execution_status, business_result,
+		 capability, entity_type, entity_id, command, model_version, status, state, execution_status, business_result,
 		 verification_status, confidence, error_code, result_json, request_payload)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21::jsonb,$22::jsonb)`,
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22::jsonb,$23::jsonb)`,
 		req.TenantID, sessionID, req.ID, res.Accountability.GrantID, res.Accountability.RequesterID,
 		req.Actor.ID, res.Accountability.AuthorizerID, res.Accountability.OwnerID, kind,
-		req.Capability, req.EntityType, req.EntityID, req.Command, sess.Status, res.State,
+		req.Capability, req.EntityType, req.EntityID, req.Command, sess.ModelVersion, sess.Status, res.State,
 		sess.ExecutionStatus, sess.BusinessResult, sess.VerificationStatus, sess.Confidence, sess.ErrorCode, rawResult, rawRequest); err != nil {
 		return err
 	}
@@ -172,11 +178,11 @@ func (s *Service) writeFailureEEPSession(ctx context.Context, req eep.Request, c
 			if _, err := tx.Exec(ctx, `INSERT INTO eoi_core.eep_session
 				(tenant_id, session_id, request_id, grant_id, requester_id, actor_id, authorizer_id, owner_id, adapter_kind,
 				 capability, entity_type, entity_id, command, status, state, execution_status, business_result,
-				 verification_status, confidence, error_code, result_json, request_payload)
-				VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,'',$15,'not_applicable','unverified',0,$16,'{}'::jsonb,$17::jsonb)`,
+				 verification_status, confidence, error_code, result_json, request_payload, model_version)
+				VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,'',$15,'not_applicable','unverified',0,$16,'{}'::jsonb,$17::jsonb,$18)`,
 				req.TenantID, sessionID, req.ID, req.GrantID, requester, req.Actor.ID,
 				authorizerID, ownerID, kind, req.Capability, req.EntityType, req.EntityID, req.Command,
-				status, execStatus, code, rawRequest); err != nil {
+				status, execStatus, code, rawRequest, req.ModelVersion); err != nil {
 				return err
 			}
 			if _, err := tx.Exec(ctx, `INSERT INTO eoi_core.eep_event (tenant_id, session_id, seq, type, detail, at)
@@ -294,13 +300,77 @@ func (s *Service) TransitionEEPSession(ctx context.Context, tenantID, sessionID,
 	return s.EEPSession(ctx, tenantID, sessionID)
 }
 
-func (s *Service) EEPSessions(ctx context.Context, tenantID string) ([]eep.Session, error) {
+func (s *Service) VerifyEEPSession(ctx context.Context, tenantID, sessionID, verifierID, businessResult, note string) (*eep.Session, error) {
+	verifierID = strings.TrimSpace(verifierID)
+	if verifierID == "" {
+		return nil, fmt.Errorf("%w: verifier is required", eep.ErrPolicy)
+	}
+	if businessResult != "met" && businessResult != "not_met" {
+		return nil, fmt.Errorf("%w: business result must be met or not_met", eep.ErrPolicy)
+	}
+	err := TenantTx(ctx, s.pool, tenantID, func(tx pgx.Tx) error {
+		var status, actorID, requesterID, verification string
+		if err := tx.QueryRow(ctx, `SELECT status, actor_id, requester_id, verification_status
+			FROM eoi_core.eep_session WHERE tenant_id=$1 AND session_id=$2 FOR UPDATE`, tenantID, sessionID).
+			Scan(&status, &actorID, &requesterID, &verification); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return fmt.Errorf("session %s not found", sessionID)
+			}
+			return err
+		}
+		if status != eep.SessionSucceeded {
+			return fmt.Errorf("%w: only succeeded sessions can be verified", eep.ErrSessionState)
+		}
+		if verification == "verified" {
+			return fmt.Errorf("%w: session %s is already verified", eep.ErrSessionState, sessionID)
+		}
+		if verifierID == actorID || verifierID == requesterID {
+			return fmt.Errorf("%w: verifier must be independent from executor and requester", eep.ErrGrantScope)
+		}
+		now := time.Now().UTC()
+		if _, err := tx.Exec(ctx, `UPDATE eoi_core.eep_session
+			SET business_result=$1, verification_status='verified', verified_by=$2, verified_at=$3,
+			    verification_note=$4, updated_at=$3
+			WHERE tenant_id=$5 AND session_id=$6`,
+			businessResult, verifierID, now, strings.TrimSpace(note), tenantID, sessionID); err != nil {
+			return err
+		}
+		var nextSeq int
+		if err := tx.QueryRow(ctx, `SELECT COALESCE(MAX(seq),0)+1 FROM eoi_core.eep_event
+			WHERE tenant_id=$1 AND session_id=$2`, tenantID, sessionID).Scan(&nextSeq); err != nil {
+			return err
+		}
+		detail := verifierID + ": " + businessResult
+		if strings.TrimSpace(note) != "" {
+			detail += " " + strings.TrimSpace(note)
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO eoi_core.eep_event (tenant_id, session_id, seq, type, detail, at)
+			VALUES ($1,$2,$3,'verified',$4,$5)`, tenantID, sessionID, nextSeq, detail, now); err != nil {
+			return err
+		}
+		return appendAuditTx(ctx, tx, governance.AuditEntry{TenantID: tenantID, ActorID: verifierID,
+			Action: "execution.verify", Subject: sessionID, Result: businessResult})
+	})
+	if err != nil {
+		return nil, err
+	}
+	return s.EEPSession(ctx, tenantID, sessionID)
+}
+
+func (s *Service) EEPSessions(ctx context.Context, tenantID, entityType, entityID string, limit int) ([]eep.Session, error) {
+	if limit <= 0 || limit > 500 {
+		limit = 100
+	}
 	out := []eep.Session{}
 	err := TenantTx(ctx, s.pool, tenantID, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `SELECT session_id, request_id, grant_id, requester_id, actor_id, authorizer_id,
-			owner_id, adapter_kind, capability, entity_type, entity_id, command, status, state,
-			execution_status, business_result, verification_status, confidence, error_code, result_json, created_at, updated_at
-			FROM eoi_core.eep_session WHERE tenant_id=$1 ORDER BY created_at DESC LIMIT 100`, tenantID)
+			owner_id, adapter_kind, capability, entity_type, entity_id, command, model_version, status, state,
+			execution_status, business_result, verification_status, verified_by,
+			COALESCE(verified_at, '0001-01-01 00:00:00+00'::timestamptz), verification_note,
+			confidence, error_code, result_json, created_at, updated_at
+			FROM eoi_core.eep_session
+			WHERE tenant_id=$1 AND ($2='' OR entity_type=$2) AND ($3='' OR entity_id=$3)
+			ORDER BY created_at DESC LIMIT $4`, tenantID, entityType, entityID, limit)
 		if err != nil {
 			return err
 		}
@@ -308,11 +378,16 @@ func (s *Service) EEPSessions(ctx context.Context, tenantID string) ([]eep.Sessi
 		for rows.Next() {
 			var sess eep.Session
 			var raw []byte
+			var verifiedAt time.Time
 			if err := rows.Scan(&sess.ID, &sess.RequestID, &sess.GrantID, &sess.RequesterID, &sess.ActorID, &sess.AuthorizerID,
 				&sess.OwnerID, &sess.AdapterKind, &sess.Capability, &sess.EntityType, &sess.EntityID, &sess.Command,
-				&sess.Status, &sess.State, &sess.ExecutionStatus, &sess.BusinessResult, &sess.VerificationStatus,
+				&sess.ModelVersion, &sess.Status, &sess.State, &sess.ExecutionStatus, &sess.BusinessResult,
+				&sess.VerificationStatus, &sess.VerifiedBy, &verifiedAt, &sess.VerificationNote,
 				&sess.Confidence, &sess.ErrorCode, &raw, &sess.CreatedAt, &sess.UpdatedAt); err != nil {
 				return err
+			}
+			if !verifiedAt.IsZero() {
+				sess.VerifiedAt = &verifiedAt
 			}
 			sess.TenantID = tenantID
 			_ = json.Unmarshal(raw, &sess.Result)
@@ -328,16 +403,23 @@ func (s *Service) EEPSession(ctx context.Context, tenantID, sessionID string) (*
 	err := TenantTx(ctx, s.pool, tenantID, func(tx pgx.Tx) error {
 		var item eep.Session
 		var raw []byte
+		var verifiedAt time.Time
 		err := tx.QueryRow(ctx, `SELECT session_id, request_id, grant_id, requester_id, actor_id, authorizer_id,
-			owner_id, adapter_kind, capability, entity_type, entity_id, command, status, state,
-			execution_status, business_result, verification_status, confidence, error_code, result_json, created_at, updated_at
+			owner_id, adapter_kind, capability, entity_type, entity_id, command, model_version, status, state,
+			execution_status, business_result, verification_status, verified_by,
+			COALESCE(verified_at, '0001-01-01 00:00:00+00'::timestamptz), verification_note,
+			confidence, error_code, result_json, created_at, updated_at
 			FROM eoi_core.eep_session WHERE tenant_id=$1 AND session_id=$2`, tenantID, sessionID).
 			Scan(&item.ID, &item.RequestID, &item.GrantID, &item.RequesterID, &item.ActorID, &item.AuthorizerID,
 				&item.OwnerID, &item.AdapterKind, &item.Capability, &item.EntityType, &item.EntityID, &item.Command,
-				&item.Status, &item.State, &item.ExecutionStatus, &item.BusinessResult, &item.VerificationStatus,
+				&item.ModelVersion, &item.Status, &item.State, &item.ExecutionStatus, &item.BusinessResult,
+				&item.VerificationStatus, &item.VerifiedBy, &verifiedAt, &item.VerificationNote,
 				&item.Confidence, &item.ErrorCode, &raw, &item.CreatedAt, &item.UpdatedAt)
 		if err != nil {
 			return err
+		}
+		if !verifiedAt.IsZero() {
+			item.VerifiedAt = &verifiedAt
 		}
 		item.TenantID = tenantID
 		_ = json.Unmarshal(raw, &item.Result)

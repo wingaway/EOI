@@ -93,6 +93,48 @@ func TestRequestWithoutGrantIsDenied(t *testing.T) {
 	}
 }
 
+func TestSessionVerificationRequiresIndependence(t *testing.T) {
+	now := time.Now().UTC()
+	sess := &Session{
+		ID: "session:t1:verify", TenantID: "t1", ActorID: "human-1", RequesterID: "human-1",
+		Status: SessionSucceeded, ExecutionStatus: "success", VerificationStatus: "unverified",
+		CreatedAt: now, UpdatedAt: now,
+	}
+	if err := sess.MarkVerified("human-1", "met", "", now); !errors.Is(err, ErrGrantScope) {
+		t.Fatalf("self-verification error = %v", err)
+	}
+	if err := sess.MarkVerified("human-2", "met", "checked against the settlement record", now); err != nil {
+		t.Fatal(err)
+	}
+	if sess.VerificationStatus != "verified" || sess.BusinessResult != "met" || sess.VerifiedBy != "human-2" {
+		t.Fatalf("verification = %#v", sess)
+	}
+	if len(sess.Events) == 0 || sess.Events[len(sess.Events)-1].Type != "verified" {
+		t.Fatalf("events = %#v", sess.Events)
+	}
+	if err := sess.MarkVerified("human-3", "not_met", "second check", now); !errors.Is(err, ErrSessionState) {
+		t.Fatalf("repeat verification error = %v", err)
+	}
+}
+
+func TestGrantIsBoundToCommand(t *testing.T) {
+	s, rt, _, _ := newService(t)
+	if _, err := rt.Create("t1", "SalesOrder", "o1", map[string]any{"customer_id": "c1", "amount": 10}); err != nil {
+		t.Fatal(err)
+	}
+	g := issue(t, s)
+	if g.Command != "ConfirmOrder" {
+		t.Fatalf("grant command = %q", g.Command)
+	}
+	actor := governance.Identity{TenantID: "t1", ID: "human-1", Kind: "human", Roles: []string{"operator"}}
+	// The request claims the grant's capability; only command binding can
+	// reject a different command on the same entity.
+	_, err := s.Execute(Request{ID: "cross-command", Actor: actor, GrantID: g.ID, Capability: "sales.confirm", EntityType: "SalesOrder", EntityID: "o1", Command: "FulfillOrder"})
+	if !errors.Is(err, ErrGrantScope) {
+		t.Fatalf("cross-command error = %v", err)
+	}
+}
+
 func TestGrantIsScoped(t *testing.T) {
 	s, rt, _, _ := newService(t)
 	if _, err := rt.Create("t1", "SalesOrder", "o1", map[string]any{"customer_id": "c1", "amount": 10}); err != nil {

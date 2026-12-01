@@ -590,6 +590,7 @@ svg { display: block; }
 .tag-row { display: flex; flex-wrap: wrap; gap: 4px; }
 .tag { display: inline-flex; align-items: center; border: 1px solid var(--line); background: rgba(255,255,255,.45); border-radius: 5px; padding: 2px 5px; color: var(--muted); font-size: 8.5px; }
 .tag.green { border-color: var(--mint-2); background: var(--mint); color: var(--green); }
+.tag.blue { border-color: #c9d9e3; background: var(--blue-soft); color: var(--blue); }
 .tag.amber { border-color: #e9cfab; background: var(--amber-soft); color: var(--amber); }
 .tag.rust { border-color: #e7c3b9; background: var(--rust-soft); color: var(--rust); }
 .history-list { display: grid; gap: 6px; }

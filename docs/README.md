@@ -17,7 +17,7 @@ The project is developed in full, not as an MVP or a vertical slice. [19 · Full
 | [06 · Enterprise operating model](en/06-enterprise-operating-model.md) | Nine EOM domains, value-creation graph, generation and validation | Architects, operations |
 | [07 · Runtime and device platform](en/07-runtime-and-device-platform.md) | Three execution environments, orchestration, devices, offline execution | Architects, delivery |
 | [08 · Technology stack and engineering](en/08-tech-stack-and-engineering.md) | Language boundaries, modular monolith, data, configuration, non-goals | Tech leads |
-| [09 · Roadmap and open questions](en/09-roadmap-and-open-questions.md) | Management gates, stages, metrics, anti-patterns, open questions | Decision makers |
+| [09 · Roadmap and open questions](en/09-roadmap-and-open-questions.md) | Operating cadence, decision gates, metrics, anti-patterns, open questions | Decision makers |
 | [10 · Product architecture blueprint](en/10-product-architecture-blueprint.md) | Seven product layers, eight module groups, dependencies, delivery scope | Product, architecture, engineering |
 | [12 · Rule expression language](en/12-rule-expression-language.md) | ERL/1.0 implemented subset: syntax, types, paths, two-valued null semantics, errors | Architects, backend |
 | [13 · Unified security architecture](en/13-unified-security-architecture.md) | Eight defense lines, control plane, enforcement, resilience | Architects, security |
@@ -75,11 +75,11 @@ go run ./cmd/eoi-core project -pack spec/self-model.json -role architect -out ar
 
 The Chinese design documents are in [`zh/`](zh/). They include:
 
-- the foundational design series `00`–`14`;
+- the foundational design series `00`–`10` and `12`–`14`;
 - the interaction and development series `16`–`20`, maintained bilingually alongside the English edition;
-- the original Chinese README.
+- the Chinese documentation index.
 
-The Chinese documents are not a historical archive. They are the source design record for `00`–`14` and a maintained normative counterpart for `16`–`20`. The English series is the maintained international entry point for documents `00`–`15`; the interaction and development series `16`–`20` is maintained in both languages, with the editions kept semantically aligned. Historical system replanning and acceptance evidence (`30`–`49`) remains in git history but is not maintained in the current tree.
+Both language editions are maintained normative text, not historical archives. The Chinese series covers `00`–`10`, `12`–`14` and the interaction and development series `16`–`20`; the English series covers `00`–`10`, `12`–`15` and `16`–`20`. Where both editions exist they are kept semantically aligned. Historical system replanning and acceptance evidence (`30`–`49`) remains in git history but is not maintained in the current tree.
 
 ## Reading paths
 
@@ -116,7 +116,7 @@ The Chinese documents are not a historical archive. They are the source design r
 ## Documentation conventions
 
 - English documents use ASCII identifiers and fenced code blocks for schemas and examples.
-- The Chinese design documents `00`–`14` are the foundational design record and may lag the English edition; they are not archived or frozen. Documents `16`–`20` are maintained bilingually and must be changed together.
+- The Chinese design documents `00`–`14` are maintained as the Chinese design record; they are neither archived nor frozen. When a contract changes, update the editions that exist rather than leaving one silently behind. Document `15` is English-only by current scope.
 - Cross-document references use section numbers from the English series.
 - Status claims must cite a test, a gate result or a runbook; a design statement is not evidence of implementation.
 - Development language is full-development language. Do not introduce "MVP", "vertical slice" or "phase validation" as product scope; use "delivery baseline", "implementation order" or "capability" when a narrower engineering statement is required.

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"strconv"
 	"time"
 
@@ -23,10 +24,13 @@ func (s *Service) DecideModelChangeProposal(ctx context.Context, tenantID, propo
 	if actor == "" {
 		return nil, fmt.Errorf("%w: decided_by is required", operating.ErrInvalid)
 	}
+	if details == nil {
+		details = map[string]any{}
+	}
 	rawDetails, _ := json.Marshal(details)
 	err := TenantTx(ctx, s.pool, tenantID, func(tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, `UPDATE eoi_core.model_change_proposal
-			SET decision=$3, status=$3, decided_by=$4, decided_at=now(), details=$5::jsonb
+			SET decision=$3, status=$3, decided_by=$4, decided_at=now(), details=COALESCE(details, '{}'::jsonb) || $5::jsonb
 			WHERE tenant_id=$1 AND proposal_id=$2 AND decision='proposed'`,
 			tenantID, proposalID, decision, actor, string(rawDetails))
 		if err != nil {
@@ -96,6 +100,31 @@ func (s *Service) ApplyModelChangeProposal(ctx context.Context, tenantID, propos
 			WHERE tenant_id=$1 AND objective_id=$2 FOR UPDATE`, tenantID, p.ObjectiveID).Scan(&currentTarget); err != nil {
 			return err
 		}
+		detailsMap := map[string]any{}
+		_ = json.Unmarshal(details, &detailsMap)
+		// The approved proposal, not the apply caller, is the source of the
+		// change. Reject a caller that tries to substitute a different patch.
+		if _, hasChangeSet := patch["change_set"]; hasChangeSet {
+			if _, hasProof := patch["proof"]; !hasProof {
+				return fmt.Errorf("%w: a change_set requires its proof report", operating.ErrInvalid)
+			}
+		}
+		storedPatch, hasStoredPatch := detailsMap["patch"].(map[string]any)
+		if hasStoredPatch {
+			if len(patch) > 0 {
+				callerRaw, _ := json.Marshal(patch)
+				storedRaw, _ := json.Marshal(storedPatch)
+				var callerNorm, storedNorm any
+				_ = json.Unmarshal(callerRaw, &callerNorm)
+				_ = json.Unmarshal(storedRaw, &storedNorm)
+				if !reflect.DeepEqual(callerNorm, storedNorm) {
+					return fmt.Errorf("%w: apply patch differs from the approved proposal", operating.ErrInvalid)
+				}
+			}
+			patch = storedPatch
+		} else if len(patch) > 0 {
+			return fmt.Errorf("%w: proposal has no approved patch", operating.ErrInvalid)
+		}
 		var changeSet *model.ChangeSet
 		if raw, ok := patch["change_set"]; ok {
 			encoded, err := json.Marshal(raw)
@@ -142,8 +171,7 @@ func (s *Service) ApplyModelChangeProposal(ctx context.Context, tenantID, propos
 				return err
 			}
 		}
-		merged := map[string]any{}
-		_ = json.Unmarshal(details, &merged)
+		merged := detailsMap
 		for key, value := range patch {
 			merged[key] = value
 		}

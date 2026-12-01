@@ -228,6 +228,8 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /v1/tenants/{tenant}/workspaces/{workspace}", s.workspace)
 	s.mux.HandleFunc("GET /v1/tenants/{tenant}/workspaces/{workspace}/schema", s.workspaceSchema)
 	s.mux.HandleFunc("POST /v1/tenants/{tenant}/grants", s.issueGrant)
+	s.mux.HandleFunc("GET /v1/tenants/{tenant}/grants", s.listGrants)
+	s.mux.HandleFunc("POST /v1/tenants/{tenant}/grants/{grant}/revoke", s.revokeGrant)
 	s.mux.HandleFunc("POST /v1/tenants/{tenant}/execute", s.execute)
 	s.mux.HandleFunc("GET /v1/tenants/{tenant}/audit", s.audit)
 	s.mux.HandleFunc("GET /v1/tenants/{tenant}/audit/export", s.auditExport)
@@ -270,6 +272,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /v1/tenants/{tenant}/eep/sessions", s.eepSessions)
 	s.mux.HandleFunc("GET /v1/tenants/{tenant}/eep/sessions/{session}", s.eepSession)
 	s.mux.HandleFunc("POST /v1/tenants/{tenant}/eep/sessions/{session}/transition", s.transitionEEPSession)
+	s.mux.HandleFunc("POST /v1/tenants/{tenant}/eep/sessions/{session}/verify", s.verifyEEPSession)
 	s.mux.HandleFunc("GET /v1/tenants/{tenant}/eep/async", s.asyncJobs)
 	s.mux.HandleFunc("POST /v1/tenants/{tenant}/eep/async", s.submitAsyncExecution)
 	s.mux.HandleFunc("GET /v1/tenants/{tenant}/eep/async/{job}", s.asyncJob)
@@ -509,6 +512,12 @@ func routeLabel(path string) string {
 		parts[4] = "{workspace}"
 	case len(parts) == 5 && parts[3] == "grants":
 		return "/v1/tenants/{tenant}/grants"
+	case len(parts) == 6 && parts[3] == "grants" && parts[5] == "revoke":
+		parts[4] = "{grant}"
+		return "/" + strings.Join(parts, "/")
+	case len(parts) == 7 && parts[3] == "eep" && parts[4] == "sessions" && parts[6] == "verify":
+		parts[5] = "{session}"
+		return "/" + strings.Join(parts, "/")
 	case len(parts) == 5 && parts[3] == "execute":
 		return "/v1/tenants/{tenant}/execute"
 	case len(parts) == 5 && parts[3] == "audit":
@@ -563,7 +572,8 @@ func (s *Server) model(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) getEntity(w http.ResponseWriter, r *http.Request) {
 	tenant := r.PathValue("tenant")
-	if _, ok := s.authn(w, r, tenant, "entity.read"); !ok {
+	p, ok := s.authn(w, r, tenant, "entity.read")
+	if !ok {
 		return
 	}
 	inst, err := s.backend.Get(r.Context(), tenant, r.PathValue("entity"), r.PathValue("id"))
@@ -571,12 +581,72 @@ func (s *Server) getEntity(w http.ResponseWriter, r *http.Request) {
 		writeAppError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, inst)
+	writeJSON(w, http.StatusOK, s.projectEntity(r.Context(), tenant, r.PathValue("entity"), inst, p.Roles))
+}
+
+func (s *Server) allowedFields(ctx context.Context, tenant, entityType string, roles []string) (map[string]bool, error) {
+	if s.full == nil || len(roles) == 0 {
+		return nil, nil
+	}
+	allowed := map[string]bool{}
+	found := false
+	var firstErr error
+	for _, role := range roles {
+		roleSchema, err := s.full.RoleSchema(ctx, tenant, entityType, role)
+		if err != nil {
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
+		found = true
+		for _, field := range roleSchema.Fields {
+			allowed[field] = true
+		}
+		for _, hidden := range roleSchema.HiddenFields {
+			delete(allowed, hidden)
+		}
+	}
+	if !found {
+		if firstErr == nil {
+			firstErr = errors.New("no experience projection for " + entityType)
+		}
+		return map[string]bool{}, firstErr
+	}
+	return allowed, nil
+}
+
+// projectEntity enforces the role schema on every entity read path, not only on
+// workspace views. A missing schema fails closed to no attributes.
+func (s *Server) projectEntity(ctx context.Context, tenant, entityType string, inst *runtime.Instance, roles []string) *runtime.Instance {
+	if inst == nil || s.full == nil {
+		return inst
+	}
+	if len(roles) == 0 {
+		copy := *inst
+		copy.Attributes = map[string]any{}
+		return &copy
+	}
+	allowed, err := s.allowedFields(ctx, tenant, entityType, roles)
+	if err != nil {
+		copy := *inst
+		copy.Attributes = map[string]any{}
+		return &copy
+	}
+	copy := *inst
+	copy.Attributes = map[string]any{}
+	for key, value := range inst.Attributes {
+		if allowed[key] {
+			copy.Attributes[key] = value
+		}
+	}
+	return &copy
 }
 
 func (s *Server) listEntities(w http.ResponseWriter, r *http.Request) {
 	tenant := r.PathValue("tenant")
-	if _, ok := s.authn(w, r, tenant, "entity.read"); !ok {
+	p, ok := s.authn(w, r, tenant, "entity.read")
+	if !ok {
 		return
 	}
 	lister, ok := s.backend.(EntityLister)
@@ -602,6 +672,9 @@ func (s *Server) listEntities(w http.ResponseWriter, r *http.Request) {
 				writeAppError(w, err)
 				return
 			}
+			for i := range page {
+				page[i] = s.projectEntity(r.Context(), tenant, typeName, page[i], p.Roles)
+			}
 			writeJSON(w, http.StatusOK, map[string]any{
 				"tenant_id": tenant, "entity_type": typeName, "entities": page, "next_page_token": next,
 			})
@@ -613,12 +686,16 @@ func (s *Server) listEntities(w http.ResponseWriter, r *http.Request) {
 		writeAppError(w, err)
 		return
 	}
+	for i := range out {
+		out[i] = s.projectEntity(r.Context(), tenant, typeName, out[i], p.Roles)
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"tenant_id": tenant, "entity_type": typeName, "entities": out})
 }
 
 func (s *Server) createEntity(w http.ResponseWriter, r *http.Request) {
 	tenant := r.PathValue("tenant")
-	if _, ok := s.authn(w, r, tenant, "entity.write"); !ok {
+	p, ok := s.authn(w, r, tenant, "entity.write")
+	if !ok {
 		return
 	}
 	var body struct {
@@ -629,12 +706,23 @@ func (s *Server) createEntity(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &body) {
 		return
 	}
+	if allowed, err := s.allowedFields(r.Context(), tenant, body.EntityType, p.Roles); err != nil {
+		writeError(w, http.StatusForbidden, "no experience projection for "+body.EntityType)
+		return
+	} else if allowed != nil {
+		for field := range body.Attributes {
+			if !allowed[field] {
+				writeError(w, http.StatusForbidden, "field "+field+" is not writable by this role")
+				return
+			}
+		}
+	}
 	inst, err := s.backend.Create(r.Context(), tenant, body.EntityType, body.ID, body.Attributes)
 	if err != nil {
 		writeAppError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusCreated, inst)
+	writeJSON(w, http.StatusCreated, s.projectEntity(r.Context(), tenant, body.EntityType, inst, p.Roles))
 }
 
 func (s *Server) workspace(w http.ResponseWriter, r *http.Request) {
@@ -685,9 +773,30 @@ func (s *Server) workspace(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	view := map[string]any{"workspace_id": workspace.ID, "name": workspace.Name, "entity_type": workspace.Entity, "entity_id": entityID, "role": selectedRole, "fields": []string{}, "values": map[string]any{}, "actions": []map[string]any{}}
+	allowedFields := map[string]bool{}
+	for _, field := range workspace.Fields {
+		allowedFields[field] = true
+	}
+	if s.full != nil {
+		roleSchema, err := s.full.RoleSchema(r.Context(), tenant, workspace.Entity, selectedRole)
+		if err != nil {
+			writeError(w, http.StatusForbidden, "no experience projection for "+workspace.Entity+"/"+selectedRole)
+			return
+		}
+		allowedFields = map[string]bool{}
+		for _, field := range roleSchema.Fields {
+			allowedFields[field] = true
+		}
+		for _, hidden := range roleSchema.HiddenFields {
+			delete(allowedFields, hidden)
+		}
+	}
 	fields := []string{}
 	values := map[string]any{}
 	for _, f := range workspace.Fields {
+		if !allowedFields[f] {
+			continue
+		}
 		if f == "state" {
 			fields = append(fields, f)
 			values[f] = inst.State
@@ -706,7 +815,7 @@ func (s *Server) workspace(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		cmd, hasCommand := c.Package.Command(workspace.Entity, a.Name)
-		if !hasCommand || !containsState(cmd.From, inst.State) {
+		if !hasCommand {
 			continue
 		}
 		if allowed {
@@ -777,6 +886,64 @@ func (s *Server) workspaceSchema(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+type grantManager interface {
+	ListGrants(ctx context.Context, tenantID, entityType, entityID string, limit int) ([]eep.Grant, error)
+	RevokeGrant(ctx context.Context, tenantID, grantID, actorID, reason string) error
+}
+
+func (s *Server) listGrants(w http.ResponseWriter, r *http.Request) {
+	tenant := r.PathValue("tenant")
+	p, ok := s.authn(w, r, tenant, "grant.issue", "execution.request")
+	if !ok {
+		return
+	}
+	manager, ok := s.backend.(grantManager)
+	if !ok {
+		writeError(w, http.StatusNotImplemented, "grant listing is not configured")
+		return
+	}
+	out, err := manager.ListGrants(r.Context(), tenant, strings.TrimSpace(r.URL.Query().Get("entity_type")),
+		strings.TrimSpace(r.URL.Query().Get("entity_id")), queryLimit(r, 100, 500))
+	if err != nil {
+		writeAppError(w, err)
+		return
+	}
+	if !p.Allows("grant.issue") {
+		visible := make([]eep.Grant, 0, len(out))
+		for _, grant := range out {
+			if grant.ActorID == p.ActorID || grant.OwnerID == p.ActorID {
+				visible = append(visible, grant)
+			}
+		}
+		out = visible
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"tenant_id": tenant, "grants": out})
+}
+
+func (s *Server) revokeGrant(w http.ResponseWriter, r *http.Request) {
+	tenant := r.PathValue("tenant")
+	p, ok := s.authn(w, r, tenant, "grant.issue")
+	if !ok {
+		return
+	}
+	manager, ok := s.backend.(grantManager)
+	if !ok {
+		writeError(w, http.StatusNotImplemented, "grant revocation is not configured")
+		return
+	}
+	var body struct {
+		Reason string `json:"reason"`
+	}
+	if r.ContentLength > 0 && !decodeJSON(w, r, &body) {
+		return
+	}
+	if err := manager.RevokeGrant(r.Context(), tenant, r.PathValue("grant"), p.ActorID, body.Reason); err != nil {
+		writeAppError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"tenant_id": tenant, "grant_id": r.PathValue("grant"), "status": "revoked"})
+}
+
 func (s *Server) issueGrant(w http.ResponseWriter, r *http.Request) {
 	tenant := r.PathValue("tenant")
 	p, ok := s.authn(w, r, tenant, "grant.issue")
@@ -792,6 +959,8 @@ func (s *Server) issueGrant(w http.ResponseWriter, r *http.Request) {
 		IssuerID          string           `json:"issuer_id"`
 		AuthorizerID      string           `json:"authorizer_id"`
 		Capability        string           `json:"capability"`
+		Command           string           `json:"command"`
+		ModelVersion      string           `json:"model_version"`
 		EntityType        string           `json:"entity_type"`
 		EntityID          string           `json:"entity_id"`
 		Permission        string           `json:"permission"`
@@ -843,7 +1012,8 @@ func (s *Server) issueGrant(w http.ResponseWriter, r *http.Request) {
 	g := eep.Grant{
 		ID: body.GrantID, TenantID: tenant, OwnerID: body.OwnerID, OwnerKind: body.OwnerKind,
 		ActorID: body.ActorID, ActorKind: body.ActorKind, IssuerID: body.IssuerID, AuthorizerID: body.AuthorizerID,
-		Capability: body.Capability, EntityType: body.EntityType, EntityID: body.EntityID,
+		Capability: body.Capability, Command: body.Command, ModelVersion: body.ModelVersion,
+		EntityType: body.EntityType, EntityID: body.EntityID,
 		Permission: body.Permission, Risk: body.Risk, RiskClass: body.RiskClass, MaxCalls: body.MaxCalls,
 		ExpiresAt: expires, NotBefore: notBefore, ApprovalID: body.ApprovalID, ApprovalIDs: body.ApprovalIDs,
 		RequiredApprovals: body.RequiredApprovals, DelegatedFrom: body.DelegatedFrom,
@@ -889,6 +1059,21 @@ func (s *Server) execute(w http.ResponseWriter, r *http.Request) {
 	if body.RequesterID == "" {
 		body.RequesterID = p.ActorID
 	}
+	if strings.EqualFold(body.Command, "UpdateAttributes") {
+		allowed, err := s.allowedFields(r.Context(), tenant, body.EntityType, p.Roles)
+		if err != nil {
+			writeError(w, http.StatusForbidden, "no experience projection for "+body.EntityType)
+			return
+		}
+		if allowed != nil {
+			for field := range body.Attributes {
+				if !allowed[field] {
+					writeError(w, http.StatusForbidden, "field "+field+" is not writable by this role")
+					return
+				}
+			}
+		}
+	}
 	res, err := s.backend.Execute(r.Context(), eep.Request{
 		ID: body.RequestID, TenantID: tenant, Actor: identityOf(p), RequesterID: body.RequesterID,
 		GrantID: body.GrantID, Capability: body.Capability, EntityType: body.EntityType, EntityID: body.EntityID,
@@ -933,6 +1118,21 @@ func (s *Server) submitAsyncExecution(w http.ResponseWriter, r *http.Request) {
 	}
 	if body.RequesterID == "" {
 		body.RequesterID = p.ActorID
+	}
+	if strings.EqualFold(body.Command, "UpdateAttributes") {
+		allowed, err := s.allowedFields(r.Context(), tenant, body.EntityType, p.Roles)
+		if err != nil {
+			writeError(w, http.StatusForbidden, "no experience projection for "+body.EntityType)
+			return
+		}
+		if allowed != nil {
+			for field := range body.Attributes {
+				if !allowed[field] {
+					writeError(w, http.StatusForbidden, "field "+field+" is not writable by this role")
+					return
+				}
+			}
+		}
 	}
 	job, err := async.SubmitAsyncExecution(r.Context(), eep.Request{
 		ID: body.RequestID, TenantID: tenant, Actor: identityOf(p), RequesterID: body.RequesterID,
@@ -1062,7 +1262,7 @@ func (s *Server) auditExport(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (s *Server) authn(w http.ResponseWriter, r *http.Request, tenant, permission string) (*authn.Principal, bool) {
+func (s *Server) authn(w http.ResponseWriter, r *http.Request, tenant string, permissions ...string) (*authn.Principal, bool) {
 	p, ok := s.principal(w, r)
 	if !ok {
 		return nil, false
@@ -1078,7 +1278,14 @@ func (s *Server) authn(w http.ResponseWriter, r *http.Request, tenant, permissio
 			return nil, false
 		}
 	}
-	if !p.Allows(permission) {
+	allowed := false
+	for _, permission := range permissions {
+		if p.Allows(permission) {
+			allowed = true
+			break
+		}
+	}
+	if !allowed {
 		writeError(w, http.StatusForbidden, "permission denied")
 		return nil, false
 	}
@@ -1216,15 +1423,6 @@ func identityOf(p *authn.Principal) governance.Identity {
 		kind = "device"
 	}
 	return governance.Identity{TenantID: p.TenantID, ID: p.ActorID, Kind: kind, Roles: append([]string(nil), p.Roles...)}
-}
-
-func containsState(from []string, current string) bool {
-	for _, state := range from {
-		if state == current {
-			return true
-		}
-	}
-	return false
 }
 
 func roleAllowed(roles, allowed []string) bool {
