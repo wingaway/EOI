@@ -2,11 +2,13 @@
 /bin/
 /artifacts/
 /backups/
-/.tmp-*/
+/.tmp-*
 *.exe
 *.test
 *.out
 *.log
+*.err
+*.pid
 *.dump
 *.tar.gz
 

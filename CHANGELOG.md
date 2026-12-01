@@ -23,6 +23,7 @@ All notable changes to EOI Core are documented here. The format follows Keep a C
 - Chinese comments and demo data translated to English.
 - Demo workspaces, entity labels and operator messages aligned with the English default.
 - UI strings routed through `internal/ui/i18n.js` and the `t()` helper.
+- Local verification scratch files (`.tmp-*`, `*.err`, `*.pid`) excluded from version control.
 
 ### Fixed
 
