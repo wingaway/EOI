@@ -29,6 +29,20 @@ func TestGenerateProducesCompilableModels(t *testing.T) {
 	}
 }
 
+func TestSeedChangesWorkspaceKind(t *testing.T) {
+	first, err := Generate(Options{Seed: 1, Entities: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := Generate(Options{Seed: 2, Entities: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.Workspaces[0].Kind == second.Workspaces[0].Kind {
+		t.Fatalf("seed did not change workspace kind: %s", first.Workspaces[0].Kind)
+	}
+}
+
 func TestInvalidMutationsAreRejected(t *testing.T) {
 	base, err := Generate(DefaultOptions())
 	if err != nil {

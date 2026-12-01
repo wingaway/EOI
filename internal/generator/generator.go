@@ -1,7 +1,8 @@
-// Package generator builds synthetic enterprise models, not synthetic business
-// records. It is the executable form of the model-space hypothesis: if the
-// primitive set is complete, arbitrary enterprise structures can be generated,
-// compiled, executed and mutated without introducing an industry vocabulary.
+// Package generator builds deterministic synthetic enterprise models by
+// composing EOI primitives. It explores a small, reproducible slice of the
+// model space: entity count, seed-varied workspace kinds and optional data
+// contracts. The mutation suite is the falsifier that proves invalid
+// compositions do not compile.
 package generator
 
 import (
