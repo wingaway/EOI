@@ -217,7 +217,7 @@ func TestModelChangeSetRequiresBoundProof(t *testing.T) {
 		"change_set": changes,
 		"proof":      proof,
 	}
-	approvedRaw, _ := json.Marshal(approvedPatch)
+	approvedRaw, _ := json.Marshal(map[string]any{"patch": approvedPatch})
 	if _, err := pool.Exec(ctx, `UPDATE eoi_core.model_change_proposal SET details=$3::jsonb
 		WHERE tenant_id=$1 AND proposal_id=$2`, tenant, "prop-proof", string(approvedRaw)); err != nil {
 		t.Fatal(err)

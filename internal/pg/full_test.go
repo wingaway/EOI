@@ -75,7 +75,7 @@ func TestFullPlatformEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	goal := operating.Goal{ID: "g1", Name: "Grow", Owner: "ops", Capability: "sales.confirm", Metric: "orders", Target: 2}
+	goal := operating.Goal{ID: "g1", Name: "Grow", Owner: "human:ops", Capability: "sales.confirm", Metric: "orders", Target: 2}
 	plan, err := svc.CreateOperatingPlan(ctx, tenant, goal, []operating.TaskSpec{
 		{ID: "t1", Name: "prepare", Owner: "ops", Capability: "sales.confirm"},
 		{ID: "t2", Name: "confirm", Owner: "ops", Capability: "sales.confirm", DependsOn: []string{"t1"}},
@@ -137,7 +137,7 @@ func TestFullPlatformEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	objective := operating.Objective{
-		ID: "obj-grow", Name: "Grow revenue", Owner: "ops", Metric: "revenue", Target: 1000,
+		ID: "obj-grow", Name: "Grow revenue", Owner: "human:ops", Metric: "revenue", Target: 1000,
 		Direction: "increase",
 		Needs: []operating.CapabilityNeed{
 			{Capability: "sales.confirm", Priority: 2},

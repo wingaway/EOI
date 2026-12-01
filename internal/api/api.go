@@ -815,7 +815,7 @@ func (s *Server) workspace(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		cmd, hasCommand := c.Package.Command(workspace.Entity, a.Name)
-		if !hasCommand {
+		if !hasCommand || !containsState(cmd.From, inst.State) {
 			continue
 		}
 		if allowed {
@@ -1431,6 +1431,15 @@ func roleAllowed(roles, allowed []string) bool {
 			if r == a {
 				return true
 			}
+		}
+	}
+	return false
+}
+
+func containsState(from []string, current string) bool {
+	for _, state := range from {
+		if state == current {
+			return true
 		}
 	}
 	return false
