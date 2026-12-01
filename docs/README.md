@@ -1,6 +1,6 @@
 # EOI Documentation
 
-This directory contains the English design series and the complete Chinese archive.
+This directory contains the English design series, the maintained Chinese counterparts for the interaction series, and the Chinese foundational archive.
 
 ## English series
 
@@ -21,6 +21,19 @@ This directory contains the English design series and the complete Chinese archi
 | [13 · Unified security architecture](en/13-unified-security-architecture.md) | Eight defense lines, control plane, enforcement, resilience | Architects, security |
 | [14 · Security and governance specification](en/14-security-and-governance-spec.md) | Identity, policy, grant, risk, delegation, APIs and invariants | Architects, security, backend |
 | [15 · Semantic closure](en/15-semantic-closure.md) | Seven semantic gaps: executable EOM, change sets, capability strategy, dynamic orchestration, AI privacy, multi-org/device/data, model-driven experience | Architects, backend, product |
+| [16 · Interaction philosophy](en/16-interaction-philosophy.md) | Three worlds, three centers, six interaction spaces, nine primitives, epistemic transparency and interaction axioms | Everyone; product, design, architecture |
+| [17 · Interaction architecture](en/17-interaction-architecture.md) | EOI-IL, intent / target / context, presentation and action contracts, AIR, EICS, EPDL, ICEP, renderer compatibility | Architects, frontend, backend |
+| [18 · Interaction boundaries](en/18-interaction-boundaries.md) | Authority, epistemic, AI, client/server, data, model, proactive and rendering boundaries | Everyone; security, product, engineering |
+
+## Interaction series (maintained bilingually)
+
+The interaction documents are maintained in both languages. The English and Chinese editions are normative counterparts; they must be changed together.
+
+| English | Chinese |
+|---|---|
+| [16 · Interaction philosophy](en/16-interaction-philosophy.md) | [16 · 交互哲学](zh/16-交互哲学.md) |
+| [17 · Interaction architecture](en/17-interaction-architecture.md) | [17 · 交互架构](zh/17-交互架构.md) |
+| [18 · Interaction boundaries](en/18-interaction-boundaries.md) | [18 · 交互边界](zh/18-交互边界.md) |
 
 ## Formal core
 
@@ -52,15 +65,16 @@ go run ./cmd/eoi-core project -pack spec/self-model.json -role architect -out ar
 `verify` reports invariants I1–I8: compilation, authority, event contracts, projection, goal accountability, ERL differential, script determinism and reference/runtime trace equivalence. A completeness gap appears as `warn`; a hard failure appears as `fail`; a check that was not executed is `unchecked`, never silently `pass`. `-strict` turns `warn` and `unchecked` invariants into failures.
 
 
-## Chinese archive
+## Chinese archive and maintained counterparts
 
-The Chinese originals are in [`zh/`](zh/). They include:
+The foundational Chinese originals are in [`zh/`](zh/). They include:
 
 - the foundational series `00`–`14`;
+- the interaction series `16`–`18`, which is maintained bilingually alongside the English edition;
 - the historical system replanning and execution reports `30`–`49` remain in git history but are not part of the current public archive;
 - the original Chinese README.
 
-The Chinese archive preserves the foundational design series. Historical status and acceptance evidence (`30`–`49`) remains in git history but is not maintained in the current tree. The English series is the maintained international entry point. Where the two differ in emphasis, the English document describes the current architecture; the Chinese original records how it evolved.
+The Chinese archive preserves the foundational design series. Historical status and acceptance evidence (`30`–`49`) remains in git history but is not maintained in the current tree. The English series is the maintained international entry point for documents `00`–`15`; the interaction series `16`–`18` is maintained in both languages, with the English and Chinese editions kept semantically aligned.
 
 ## Reading paths
 
@@ -84,9 +98,16 @@ The Chinese archive preserves the foundational design series. Historical status 
 2. [14 · Security and governance specification](en/14-security-and-governance-spec.md)
 3. [04 · Execution protocol](en/04-execution-protocol-eep.md)
 
+### Designing the interaction layer
+
+1. [16 · Interaction philosophy](en/16-interaction-philosophy.md)
+2. [17 · Interaction architecture](en/17-interaction-architecture.md)
+3. [18 · Interaction boundaries](en/18-interaction-boundaries.md)
+4. [Web interaction prototype](../prototype/web/README.md)
+
 ## Documentation conventions
 
 - English documents use ASCII identifiers and fenced code blocks for schemas and examples.
-- Chinese originals are preserved as a historical archive and are not maintained against the English edition; obvious contradictions carry an archive banner.
+- Chinese originals in `00`–`15` are preserved as a foundational archive and are not maintained line-by-line against the English edition; obvious contradictions carry an archive banner. Documents `16`–`18` are the exception: they are maintained bilingually and must be changed together.
 - Cross-document references use section numbers from the English series.
 - Status claims must cite a test, a gate result or a runbook; a design statement is not evidence of implementation.

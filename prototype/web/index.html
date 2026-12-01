@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#173b32">
+  <title>EOI · Enterprise Intelligence Workspace</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#mainContent" data-i18n="Skip to content">Skip to content</a>
+
+  <div class="app-shell">
+    <aside class="rail" aria-label="Interaction spaces">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">E</div>
+        <div>
+          <div class="brand-name">EOI</div>
+          <div class="brand-sub">Enterprise Intelligence</div>
+        </div>
+      </div>
+
+      <div class="rail-section">
+        <div class="rail-label" data-i18n="Workspace">Workspace</div>
+        <button class="rail-item" type="button" data-space="workspace">
+          <span class="rail-index">00</span>
+          <span>
+            <span class="rail-title" data-i18n="My workspace">My workspace</span>
+            <span class="rail-hint" data-i18n="Tasks, decisions, authorizations">Tasks, decisions, authorizations</span>
+          </span>
+        </button>
+      </div>
+
+      <div class="rail-section">
+        <div class="rail-label" data-i18n="Interaction spaces">Interaction spaces</div>
+        <nav id="spaceNav" aria-label="Interaction spaces">
+          <button class="rail-item" type="button" data-space="understand">
+            <span class="rail-index">01</span>
+            <span>
+              <span class="rail-title" data-i18n="Understand">Understand</span>
+              <span class="rail-hint" data-i18n="What is happening, and why">What is happening, and why</span>
+            </span>
+          </button>
+          <button class="rail-item" type="button" data-space="define">
+            <span class="rail-index">02</span>
+            <span>
+              <span class="rail-title" data-i18n="Define">Define</span>
+              <span class="rail-hint" data-i18n="Give meaning and boundary">Give meaning and boundary</span>
+            </span>
+          </button>
+          <button class="rail-item" type="button" data-space="organize">
+            <span class="rail-index">03</span>
+            <span>
+              <span class="rail-title" data-i18n="Organize">Organize</span>
+              <span class="rail-hint" data-i18n="Turn purpose into activity">Turn purpose into activity</span>
+            </span>
+          </button>
+          <button class="rail-item" type="button" data-space="execute">
+            <span class="rail-index">04</span>
+            <span>
+              <span class="rail-title" data-i18n="Execute">Execute</span>
+              <span class="rail-hint" data-i18n="Act within authority">Act within authority</span>
+            </span>
+          </button>
+          <button class="rail-item" type="button" data-space="evaluate">
+            <span class="rail-index">05</span>
+            <span>
+              <span class="rail-title" data-i18n="Evaluate">Evaluate</span>
+              <span class="rail-hint" data-i18n="Judge outcome and evidence">Judge outcome and evidence</span>
+            </span>
+          </button>
+          <button class="rail-item" type="button" data-space="evolve">
+            <span class="rail-index">06</span>
+            <span>
+              <span class="rail-title" data-i18n="Evolve">Evolve</span>
+              <span class="rail-hint" data-i18n="Change the model deliberately">Change the model deliberately</span>
+            </span>
+          </button>
+        </nav>
+      </div>
+
+      <div class="rail-foot">
+        <div class="rail-context">
+          <span class="pulse-dot" aria-hidden="true"></span>
+          <div>
+            <div class="rail-context-label" data-i18n="Connected model">Connected model</div>
+            <div id="railModel" class="rail-context-value">eoi.enterprise 1.4.0</div>
+          </div>
+        </div>
+        <p class="rail-note" data-i18n="A human interface to enterprise intelligence.">A human interface to enterprise intelligence.</p>
+      </div>
+    </aside>
+
+    <main id="mainContent" class="workspace">
+      <header class="topbar">
+        <div class="topbar-context">
+          <span class="eyebrow" data-i18n="Enterprise context">Enterprise context</span>
+          <span class="topbar-name" id="enterpriseName">Northstar Industrial Services</span>
+        </div>
+        <div class="topbar-actions">
+          <span id="connectionBadge" class="status-chip">
+            <span class="status-dot" aria-hidden="true"></span>
+            <span data-i18n="Model 1.4.0 · proof-bound">Model 1.4.0 · proof-bound</span>
+          </span>
+          <div class="lang-switch" role="group" aria-label="Language">
+            <button class="lang-button is-active" type="button" data-lang="en">EN</button>
+            <button class="lang-button" type="button" data-lang="zh">中文</button>
+          </div>
+        </div>
+      </header>
+
+      <section class="intent-section" aria-labelledby="intentHeading">
+        <div class="intent-kicker">
+          <span class="eyebrow" data-i18n="Unified intent interface">Unified intent interface</span>
+          <span class="intent-mode" data-i18n="Responsive mode">Responsive mode</span>
+        </div>
+        <h1 id="intentHeading" data-i18n="What would you like to understand or shape?">What would you like to understand or shape?</h1>
+        <form id="intentForm" class="intent-form">
+          <label class="sr-only" for="intentInput" data-i18n="Describe an intent">Describe an intent</label>
+          <input id="intentInput" name="intent" type="text" autocomplete="off"
+                 placeholder="Describe a question, a goal, a change, or something you need to decide…"
+                 data-i18n-placeholder="Describe a question, a goal, a change, or something you need to decide…">
+          <button class="primary-button" type="submit">
+            <span data-i18n="Interpret intent">Interpret intent</span>
+            <span aria-hidden="true">↗</span>
+          </button>
+        </form>
+        <div class="intent-examples" aria-label="Example intents">
+          <span data-i18n="Try">Try</span>
+          <button type="button" class="example-chip" data-example="cash" data-i18n="Why is cash conversion slowing?">Why is cash conversion slowing?</button>
+          <button type="button" class="example-chip" data-example="define" data-i18n="Define supplier risk as a capability">Define supplier risk as a capability</button>
+          <button type="button" class="example-chip" data-example="organize" data-i18n="Reorganize customer development">Reorganize customer development</button>
+          <button type="button" class="example-chip" data-example="evaluate" data-i18n="Evaluate the maintenance plan">Evaluate the maintenance plan</button>
+        </div>
+        <div id="intentResult" class="intent-result" hidden aria-live="polite"></div>
+      </section>
+
+      <div class="content-grid">
+        <section id="spaceView" class="space-view" aria-live="polite"></section>
+        <aside class="context-dock" aria-label="Enterprise context">
+          <div class="dock-section">
+            <div class="dock-heading">
+              <span class="eyebrow" data-i18n="Enterprise context">Enterprise context</span>
+              <span class="small-muted" data-i18n="Live projection">Live projection</span>
+            </div>
+            <h2 id="dockEnterprise">Northstar Industrial Services</h2>
+            <p id="dockDescriptor" class="dock-description">Industrial equipment, installation and long-term maintenance.</p>
+            <div class="context-stats">
+              <div><strong>28</strong><span data-i18n="Capabilities">Capabilities</span></div>
+              <div><strong>16</strong><span data-i18n="Active objectives">Active objectives</span></div>
+              <div><strong>7</strong><span data-i18n="Pending decisions">Pending decisions</span></div>
+            </div>
+          </div>
+
+          <div class="dock-section">
+            <div class="dock-heading">
+              <span class="eyebrow" data-i18n="Epistemic ledger">Epistemic ledger</span>
+              <button class="text-button" type="button" data-open-drawer="legend" data-i18n="Explain">Explain</button>
+            </div>
+            <div class="epistemic-list">
+              <div><span class="badge badge-explicit" data-i18n="Explicit">Explicit</span><strong>142</strong></div>
+              <div><span class="badge badge-observed" data-i18n="Observed">Observed</span><strong>86</strong></div>
+              <div><span class="badge badge-inferred" data-i18n="Inferred">Inferred</span><strong>12</strong></div>
+              <div><span class="badge badge-imported" data-i18n="Imported">Imported</span><strong>9</strong></div>
+              <div><span class="badge badge-standard" data-i18n="Standard">Standard</span><strong>31</strong></div>
+            </div>
+          </div>
+
+          <div class="dock-section">
+            <div class="dock-heading">
+              <span class="eyebrow" data-i18n="Sources in this view">Sources in this view</span>
+              <button class="text-button" type="button" data-open-drawer="sources" data-i18n="Open">Open</button>
+            </div>
+            <ul class="source-list">
+              <li><span class="source-dot observed"></span><span>ledger.ar.v1</span><small>30 Nov 2026</small></li>
+              <li><span class="source-dot observed"></span><span>delivery.events.v2</span><small>30 Nov 2026</small></li>
+              <li><span class="source-dot inferred"></span><span>analysis.cash.v3</span><small>Inferred</small></li>
+            </ul>
+          </div>
+
+          <div class="boundary-card">
+            <div class="boundary-label" data-i18n="Boundary reminder">Boundary reminder</div>
+            <p data-i18n="A proposal is not a decision. A decision is not an authorization. An execution is not a verified outcome.">A proposal is not a decision. A decision is not an authorization. An execution is not a verified outcome.</p>
+            <button class="text-button" type="button" data-open-drawer="boundaries" data-i18n="Read the boundary">Read the boundary</button>
+          </div>
+        </aside>
+      </div>
+
+      <footer class="workspace-foot">
+        <span data-i18n="Prototype context · illustrative data, not a business record">Prototype context · illustrative data, not a business record</span>
+        <span data-i18n="Interaction specification · deterministic renderer">Interaction specification · deterministic renderer</span>
+      </footer>
+    </main>
+  </div>
+
+  <div id="scrim" class="scrim" hidden></div>
+
+  <aside id="drawer" class="drawer" aria-hidden="true" aria-labelledby="drawerTitle">
+    <div class="drawer-head">
+      <div>
+        <span class="eyebrow" data-i18n="Evidence and boundaries">Evidence and boundaries</span>
+        <h2 id="drawerTitle">Evidence</h2>
+      </div>
+      <button class="icon-button" type="button" data-close-drawer aria-label="Close evidence">×</button>
+    </div>
+    <div id="drawerBody" class="drawer-body"></div>
+  </aside>
+
+  <div id="modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle" hidden>
+    <div class="modal-card">
+      <div class="modal-head">
+        <div>
+          <span class="eyebrow" data-i18n="Governed interaction">Governed interaction</span>
+          <h2 id="modalTitle">Decision</h2>
+        </div>
+        <button class="icon-button" type="button" data-close-modal aria-label="Close dialog">×</button>
+      </div>
+      <div id="modalBody" class="modal-body"></div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+</body>
+</html>

@@ -15,7 +15,8 @@ EOI is an industry-agnostic enterprise operating kernel. The core contains no in
 - an **execution protocol (EEP)** that separates authorization, execution and accountability;
 - a **security and governance control plane** with policy, risk, grants, delegation and audit;
 - a **commercial control plane** with tenants, plans, quotas, invoices and platform operations;
-- a **bilingual operator console** (English default, Chinese available).
+- a **human interaction layer** (EOI-IL) that separates intent, proposal, decision, authorization, execution and verification;
+- a **bilingual operator console** (English default, Chinese available) and a standalone interaction prototype.
 
 > This repository is the open-source core (`EOI Core`). It is a production-capable foundation, not a complete SaaS. See [Scope and status](#scope-and-status).
 
@@ -50,6 +51,25 @@ Security, governance, audit and data consistency cross all layers. They are not 
 3. **Enterprise Intelligence** — makes the model improvable.
 
 All three share one type system, one rule language (ERL/1.0) and one set of lifecycle and permission semantics.
+
+## Interaction layer and web prototype
+
+EOI does not treat the interface as an ERP dashboard, a chat window, or a set of industry pages. The interaction layer is a separate architecture between the enterprise model and the person: it understands intent, resolves enterprise targets and context, renders a validated presentation contract, and routes every action through authorization and execution boundaries.
+
+The maintained specification is bilingual:
+
+- [16 · Interaction philosophy](docs/en/16-interaction-philosophy.md) · [16 · 交互哲学](docs/zh/16-交互哲学.md)
+- [17 · Interaction architecture](docs/en/17-interaction-architecture.md) · [17 · 交互架构](docs/zh/17-交互架构.md)
+- [18 · Interaction boundaries](docs/en/18-interaction-boundaries.md) · [18 · 交互边界](docs/zh/18-交互边界.md)
+
+A dependency-free web prototype lives at [`prototype/web/`](prototype/web/). Open `prototype/web/index.html` directly, or serve the folder:
+
+```bash
+cd prototype/web
+python -m http.server 4173
+```
+
+Then open `http://127.0.0.1:4173`. The prototype uses illustrative data only. It demonstrates the interaction spaces, epistemic statuses, evidence drawers, decision and authorization separation, and the boundary between a presentation contract and a business command. It never executes a business transaction.
 
 ## Formal core
 
@@ -104,7 +124,7 @@ The projection is a model-generated surface, not a hand-written industry console
 - **Commercial baseline**: plans, quotas, usage, Stripe Checkout invoices, webhooks and platform operations.
 - **Operator console** at `/ui/` with English default and Chinese switching; eight role-oriented workspaces.
 - **Native deployment**: systemd + nginx + PostgreSQL, HA streaming replica, WAL archiving and PITR scripts. Docker is not required.
-- **Bilingual documentation**: English design series and a Chinese historical archive.
+- **Bilingual documentation**: English design series, a Chinese foundational archive, and a maintained bilingual interaction series (`16`–`18`).
 
 The test suite covers unit, integration, PostgreSQL, OIDC, payment, provider, KMS, rate limiting, UI E2E, backup/restore and HA drills. Run `go test ./...` for the current result.
 
