@@ -17,7 +17,7 @@ The project is developed in full, not as an MVP or a vertical slice. This workbe
 - **State-scoped commands.** A command whose declared `from` states do not include the current entity state is shown as blocked and exposes no decision, authorization or execution action. The authority rail and grant prefill are scoped to that command, so evidence from another command is never presented as its history.
 - **Model atlas.** Entities, commands, workspaces, rules, releases, model diffs and capability scores are read from the active package and related APIs.
 - **Governance ledger.** Execution sessions, approvals, delegations and the audit chain are read from the server. The ledger is not a second audit store.
-- **SVG visualizations.** Relationship graph, capability matrix, activity timeline, metric bullet, authority matrix, model diff and evidence chain are computed from loaded data. Empty and failure states are explicit.
+- **SVG visualizations.** Model composition, claim composition, command risk profile, case event timeline, session outcomes, relationship graph, capability matrix, activity timeline, metric bullet, authority matrix, model diff and evidence chain are computed from loaded data. Charts lead where the question is quantitative or temporal; empty and failure states are explicit.
 - **Bilingual UI.** English is the default. The top bar switches to Chinese; the choice is stored in `localStorage` under `eoi.workbench.lang`. Code comments are English.
 - **Strict browser policy.** The handler serves a strict CSP with no inline script or style, no `eval`, `frame-ancestors 'none'`, `base-uri 'none'` and same-origin connections.
 
@@ -34,7 +34,7 @@ web/
   js/api.js            same-origin API client, bearer / session / CSRF handling
   js/store.js          model, case, atlas and governance orchestration
   js/router.js         hash routes
-  js/charts.js         SVG graph, matrix, timeline, bullet, diff, evidence chain
+  js/charts.js         SVG graph, distribution, risk, timeline, matrix, bullet, diff, evidence chain
   js/i18n.js           English / Chinese dictionaries
   js/format.js         escaping, dates, numbers, status and grouping helpers
   js/dom.js            icons, toast, modal, focus trap, empty states
@@ -132,7 +132,7 @@ See [16 · Interaction philosophy](../docs/en/16-interaction-philosophy.md), [17
 - 六个 **镜头**（理解、定义、组织、执行、评价、演化）是同一 Case 的视角，不是六个独立产品；
 - **决定 / 授权 / 执行 / 验证** 四种记录严格分离，浏览器只组合请求，不自行执行；
 - **模型图谱** 与 **治理账本** 读取真实 API，不建立第二套审计或模型存储；
-- 关系图、能力矩阵、活动时间轴、指标图、模型差异和证据链均由已加载数据计算；
+- 模型构成、主张构成、命令风险结构、案例事件时间线、会话结果、关系图、能力矩阵、活动时间轴、指标图、模型差异和证据链均由已加载数据计算；问题具有数量或时间性质时，图表领读；
 - 默认英文，可切换中文；代码注释全部英文；严格 CSP，无内联脚本和样式。
 
 本地运行：

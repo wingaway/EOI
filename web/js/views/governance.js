@@ -1,6 +1,7 @@
 import { asOf, esc, short, toArray } from "../format.js";
 import { t } from "../i18n.js";
 import { icon, emptyState } from "../dom.js";
+import { sessionStatusBars } from "../charts.js";
 
 export function renderGovernance(state) {
   const g = state.governance;
@@ -23,8 +24,11 @@ export function renderGovernance(state) {
     </div>
     <div class="gov-grid mt-14">
       <section class="panel">
-        <div class="panel-head"><div class="panel-title">${esc(t("governance.sessions"))}</div><div class="panel-meta">${esc(t("execute.sessions.meta"))}</div></div>
-        <div class="panel-body">${sessionList(g.sessions)}</div>
+        <div class="panel-head"><div class="panel-title">${esc(t("governance.sessions"))}</div><div class="panel-meta">${esc(t("governance.outcomes.meta"))}</div></div>
+        <div class="panel-body">
+          ${g.sessions.length ? `<div class="chart-band"><div class="chart-heading">${esc(t("governance.outcomes"))}</div>${sessionStatusBars(g.sessions)}</div><div class="divider"></div>` : ""}
+          ${sessionList(g.sessions)}
+        </div>
       </section>
       <section class="panel">
         <div class="panel-head"><div class="panel-title">${esc(t("governance.approvals"))}</div><div class="panel-meta">${esc(t("governance.actor"))}</div></div>

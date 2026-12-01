@@ -1,7 +1,7 @@
 import { asOf, esc, short, toArray } from "../format.js";
 import { t } from "../i18n.js";
 import { icon, emptyState } from "../dom.js";
-import { capabilityMatrix, diffRows } from "../charts.js";
+import { capabilityMatrix, diffRows, riskProfile } from "../charts.js";
 
 export function renderAtlas(state) {
   const pkg = state.pkg || {};
@@ -43,6 +43,13 @@ export function renderAtlas(state) {
               <div class="entity-card-attrs">${toArray(entity.attributes).slice(0, 5).map((attribute) => `<span class="attr-pill">${esc(attribute.name)}</span>`).join("")}</div>
             </button>`).join("")}</div>` : emptyState({ mark: "atlas", title: t("atlas.noEntities") })}
           </div>
+        </section>
+        <section class="panel">
+          <div class="panel-head">
+            <div class="panel-title">${esc(t("atlas.riskProfile"))}</div>
+            <div class="panel-meta">${esc(t("atlas.riskProfile.meta"))}</div>
+          </div>
+          <div class="panel-body">${riskProfile(commands)}</div>
         </section>
         <section class="panel">
           <div class="panel-head">

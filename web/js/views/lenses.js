@@ -4,8 +4,8 @@ import {
 import { statusLabel, t } from "../i18n.js";
 import { icon, emptyState } from "../dom.js";
 import {
-  activityTimeline, authorityMatrix, capabilityMatrix, diffRows, evidenceChain,
-  metricBullet, relationGraph
+  activityTimeline, authorityMatrix, capabilityMatrix, caseEventTimeline, claimDonut, diffRows, evidenceChain,
+  metricBullet, relationGraph, riskProfile
 } from "../charts.js";
 
 export function renderLens(state) {
@@ -49,7 +49,7 @@ function renderUnderstand(state) {
     </div>
     <div class="lens-grid even mt-14">
       <div class="stack">
-        ${panel(t("claims.title"), t("claims.meta"), renderClaims(c.claims), "")}
+        ${panel(t("claims.title"), t("claims.composition.meta"), `${toArray(c.claims).length ? `<div class="chart-band">${claimDonut(c.claims)}</div><div class="divider"></div>` : ""}${renderClaims(c.claims)}`, "")}
         <div class="boundary-note">${esc(t("claims.meta"))}. ${esc(t("case.boundary"))}</div>
       </div>
       <div class="stack">
@@ -233,7 +233,9 @@ function renderTasks(tasks, c) {
 function renderExecute(state) {
   const c = state.case;
   const actions = resolveActions(state);
-  const executable = actions.filter((action) => actionMatchesState(action, c.entity && c.entity.state));
+  const entityState = c.entity && c.entity.state;
+  const executable = actions.filter((action) => actionMatchesState(action, entityState));
+  const riskRows = actions.map((action) => ({ ...action, available: actionMatchesState(action, entityState) }));
   const primary = executable[0] || null;
   const sessions = toArray(c.sessions);
   const latest = primary
@@ -244,6 +246,7 @@ function renderExecute(state) {
       ${panel(t("execute.rail"), "", renderRail(state, primary, latest))}
       <div class="lens-grid">
         <div class="stack">
+          ${panel(t("execute.riskProfile"), t("execute.riskProfile.meta"), riskProfile(riskRows))}
           ${panel(t("execute.actions"), t("execute.actions.meta"), renderActions(state, actions))}
         </div>
         <div class="stack">
@@ -370,9 +373,30 @@ function renderEvaluate(state) {
   const outcomes = Object.values(operating.outcomes || {});
   const outcome = outcomes[0] || null;
   const sessions = toArray(c.sessions);
+  const events = [
+    ...sessions.map((session) => ({
+      at: session.created_at || session.started_at || session.at,
+      label: session.command || session.capability || session.id,
+      kind: t("execute.sessions"),
+      tone: toneForStatus(session.status) || "session"
+    })),
+    ...toArray(c.decisions).map((decision) => ({
+      at: decision.at,
+      label: decision.subject || decision.id,
+      kind: t("execute.decision"),
+      tone: "decision"
+    })),
+    ...toArray(c.evidence).map((evidence) => ({
+      at: evidence.asOf || evidence.as_of,
+      label: evidence.title || evidence.id,
+      kind: t("evidence.title"),
+      tone: "evidence"
+    }))
+  ].filter((event) => event.at);
   return `${lensIntro(state, "lens.evaluate.title", "lens.evaluate.copy")}
     <div class="lens-grid">
       <div class="stack">
+        ${panel(t("evaluate.timeline"), t("evaluate.timeline.meta"), caseEventTimeline(events))}
         ${panel(t("evaluate.outcome"), t("evaluate.outcome.meta"), metricBullet(outcome))}
         ${panel(t("evaluate.sessions"), t("execute.sessions.meta"), renderSessions(sessions))}
       </div>

@@ -1,6 +1,7 @@
 import { asOf, esc, short, toArray } from "../format.js";
 import { t } from "../i18n.js";
 import { icon } from "../dom.js";
+import { claimBar, modelComposition } from "../charts.js";
 
 export function renderOverview(state) {
   const model = state.model;
@@ -147,24 +148,12 @@ function renderModelCard(state) {
     ${release ? `<div class="kv-row"><span class="kv-key">${esc(t("overview.model.release"))}</span><span class="kv-value">${esc(release.status || "—")} · ${esc(asOf(release.created_at))}</span></div>` : ""}
   </div>
   <div class="divider"></div>
-  <div class="tag-row">
-    <span class="tag green">${esc(toArray(state.pkg && state.pkg.entities).length)} entities</span>
-    <span class="tag">${esc(toArray(state.pkg && state.pkg.commands).length)} commands</span>
-    <span class="tag">${esc(toArray(state.pkg && state.pkg.rules).length)} rules</span>
-  </div>`;
+  <div class="chart-band">${modelComposition(state.pkg)}</div>`;
 }
 
 function renderEpistemic(state, counts) {
   const total = Object.values(counts).reduce((sum, value) => sum + value, 0);
   const hasCase = Boolean(state.case.id);
-  const legend = [
-    ["explicit", "claims.explicit"],
-    ["observed", "claims.observed"],
-    ["inferred", "claims.inferred"],
-    ["imported", "claims.imported"],
-    ["standard", "claims.standard"],
-    ["contested", "claims.contested"]
-  ];
   return `<div class="stack-10">
     <div class="metric-row">
       ${metric(t("overview.metric.claims"), hasCase ? total : "—", hasCase ? t("case.case") : t("overview.noCase"))}
@@ -172,13 +161,11 @@ function renderEpistemic(state, counts) {
       ${metric(t("overview.metric.sessions"), hasCase ? toArray(state.case.sessions).length : "—", hasCase ? t("case.case") : t("overview.noCase"))}
       ${metric(t("overview.metric.gaps"), state.overview.metrics.gaps ?? 0, "capability")}
     </div>
-    <div class="tag-row">${legend.map(([key, label]) => `<span class="tag">${badgeDot(key)} ${esc(t(label))} ${esc(counts[key] || 0)}</span>`).join("")}</div>
+    ${hasCase
+      ? `<div class="chart-band">${claimBar(state.case.claims)}</div>`
+      : `<div class="empty-state"><div class="empty-title">${esc(t("overview.noCase"))}</div><div class="empty-copy">${esc(t("empty.noEntity.copy"))}</div></div>`}
     <p class="tiny muted">${esc(t("intent.hint"))}</p>
   </div>`;
-}
-
-function badgeDot(key) {
-  return `<span class="legend-dot ${esc(key)}" aria-hidden="true"></span>`;
 }
 
 function countClaims(claims) {

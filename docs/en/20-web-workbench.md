@@ -108,12 +108,19 @@ Every visualization is derived from loaded model or runtime data. An illustratio
 | Visualization | Source | Empty / failure state |
 |---|---|---|
 | Relationship graph | Case relations, entity, commands, tasks, sessions, goals, capabilities, evidence | "No relations" with source hint |
+| Model composition | Active package entities, commands, rules and workspaces | "No active model" state |
+| Claim composition | Case claims and their epistemic status | "No claims" state; unknown statuses are not promoted |
+| Command risk profile | Declared `risk` on loaded commands; state availability where projected | "No commands" state; risk is declared, not evaluated |
+| Case event timeline | Dated sessions, decisions and evidence in the case | "No dated events" state |
+| Session outcomes | EEP execution sessions and their status | "No sessions" state |
 | Capability matrix | `/capabilities/map` scores and gaps | Empty map state; gap count stays honest |
 | Activity timeline | Operating activities and tasks | Empty activities; no synthetic bars |
 | Metric bullet | Outcome actual / target / guardrails | "No outcome" state |
 | Authority matrix | Role schema and command permissions | Explicit "not projected" state |
 | Model diff | `/model-diff` changes | "No diff" state; never invents change rows |
 | Evidence chain | Case evidence and source records | Empty chain; no placeholder evidence |
+
+Charts are the default reading surface for distribution, sequence, composition and risk structure. The overview, Understand, Execute, Evaluate, Governance and Atlas views surface a chart whenever the question is quantitative or temporal; tables remain for inspection and audit. A table may not replace a chart when the user's question is "how much", "in what order" or "made of what".
 
 The relationship graph supports drag, zoom, reset and click-to-inspect. Labels may be suppressed to avoid collisions; hovering or selecting a node reveals its label and id. Suppression is a legibility rule, not a data rule.
 
@@ -200,7 +207,7 @@ The workbench uses a warm paper surface, deep ink-green primary, amber for atten
 - violet marks evidence and provenance;
 - blue marks execution sessions.
 
-The layout is a spine–canvas–inspector arrangement. The case spine is persistent; the lens canvas changes; the inspector is available on demand and is not required to understand the case. The responsive layout keeps the same semantic order and moves the six lenses into a scrollable bottom rail on narrow screens.
+The layout is a spine–canvas–inspector arrangement. The case spine is persistent; the lens canvas changes; the inspector is available on demand and is not required to understand the case. The responsive layout keeps the same semantic order and moves the six lenses into a scrollable bottom rail on narrow screens. Charts lead their sections; tables and lists support drill-down rather than carrying the primary reading burden.
 
 Accessibility requirements: keyboard focus, visible focus rings, modal focus trap and restore, `aria-label` on icon-only controls, no color-only status (status text is always present), and a reduced-motion fallback for non-essential transitions.
 

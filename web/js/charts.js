@@ -1,5 +1,5 @@
-import { esc, fmtNumber, pct, short, toArray } from "./format.js";
-import { t } from "./i18n.js";
+import { asOf, esc, fmtNumber, pct, short, toArray } from "./format.js";
+import { statusLabel, t } from "./i18n.js";
 
 function nodeRadius(kind) {
   return kind === "entity" ? 26 : 18;
@@ -351,4 +351,256 @@ export function diffRows(diff) {
 export function evidenceChain(chain) {
   const items = toArray(chain);
   return `<div class="evidence-chain">${items.map((item, index) => `${index ? `<span class="chain-arrow">→</span>` : ""}<span class="chain-node">${esc(item)}</span>`).join("")}</div>`;
+}
+
+const CLAIM_STATUSES = [
+  ["explicit", "claims.explicit"],
+  ["observed", "claims.observed"],
+  ["inferred", "claims.inferred"],
+  ["imported", "claims.imported"],
+  ["standard", "claims.standard"],
+  ["contested", "claims.contested"],
+  ["confirmed", "claims.confirmed_status"],
+  ["rejected", "claims.rejected_status"]
+];
+
+const RISK_GROUPS = [
+  ["low", "risk.low"],
+  ["medium", "risk.medium"],
+  ["high", "risk.high"],
+  ["critical", "risk.critical"],
+  ["unclassified", "risk.unclassified"]
+];
+
+function chartLegend(items) {
+  return `<div class="chart-legend-bar">${items.map((item) => `<span class="chart-legend-item"><span class="legend-dot ${esc(item.tone)}"></span>${esc(item.label)} <b>${esc(item.value)}</b></span>`).join("")}</div>`;
+}
+
+function claimCounts(claims) {
+  const counts = Object.fromEntries(CLAIM_STATUSES.map(([key]) => [key, 0]));
+  for (const claim of toArray(claims)) {
+    const raw = String((claim && claim.status) || "standard").toLowerCase();
+    const status = counts[raw] !== undefined ? raw : "standard";
+    counts[status] += 1;
+  }
+  const total = CLAIM_STATUSES.reduce((sum, [key]) => sum + counts[key], 0);
+  return { counts, total };
+}
+
+export function modelComposition(pkg) {
+  const pack = pkg || {};
+  const parts = [
+    { key: "entities", tone: "green", label: t("atlas.entities"), value: toArray(pack.entities).length },
+    { key: "commands", tone: "green-3", label: t("atlas.commands"), value: toArray(pack.commands).length },
+    { key: "rules", tone: "amber", label: t("atlas.rules"), value: toArray(pack.rules).length },
+    { key: "workspaces", tone: "blue", label: t("atlas.workspaces"), value: toArray(pack.workspaces).length }
+  ];
+  const total = parts.reduce((sum, part) => sum + part.value, 0);
+  if (!total) {
+    return `<div class="empty-state"><div class="empty-title">${esc(t("empty.noModel"))}</div></div>`;
+  }
+  const trackW = 700;
+  let offset = 0;
+  const segments = parts.map((part) => {
+    if (!part.value) return "";
+    const width = (part.value / total) * trackW;
+    const x = 10 + offset;
+    offset += width;
+    return `<rect class="surface-seg ${esc(part.key)}" x="${x.toFixed(1)}" y="12" width="${Math.max(1, width).toFixed(1)}" height="16" rx="4">
+      <title>${esc(`${part.label}: ${part.value}`)}</title>
+    </rect>`;
+  }).join("");
+  return `<div class="chart-scroll">
+    <svg class="chart-svg model-surface" viewBox="0 0 720 40" role="img" aria-label="${esc(`${t("overview.model")}: ${total}`)}">
+      <rect class="surface-track" x="10" y="12" width="${trackW}" height="16" rx="8"></rect>
+      ${segments}
+    </svg>
+  </div>
+  ${chartLegend(parts.filter((part) => part.value > 0))}`;
+}
+
+export function claimDonut(claims) {
+  const items = toArray(claims);
+  const { counts, total } = claimCounts(items);
+  if (!total) {
+    return `<div class="empty-state"><div class="empty-title">${esc(t("claims.empty"))}</div></div>`;
+  }
+  const radius = 52;
+  const circumference = 2 * Math.PI * radius;
+  const gap = 3;
+  let offset = 0;
+  const segments = CLAIM_STATUSES.map(([key, labelKey]) => {
+    const count = counts[key];
+    if (!count) return "";
+    const length = (count / total) * circumference;
+    const visible = Math.max(0.5, length - gap);
+    const dash = `${visible.toFixed(1)} ${(circumference - visible).toFixed(1)}`;
+    const start = offset;
+    offset += length;
+    return `<circle class="donut-seg ${esc(key)}" cx="90" cy="90" r="${radius}" stroke-dasharray="${dash}" stroke-dashoffset="${(-start).toFixed(1)}" transform="rotate(-90 90 90)">
+      <title>${esc(`${t(labelKey)}: ${count}`)}</title>
+    </circle>`;
+  }).join("");
+  const legend = CLAIM_STATUSES.map(([key, labelKey]) => {
+    const count = counts[key];
+    if (!count) return "";
+    const share = Math.round((count / total) * 100);
+    return `<div class="chart-legend-row">
+      <span class="legend-dot ${esc(key)}"></span>
+      <span>${esc(t(labelKey))}</span>
+      <span class="chart-legend-value">${esc(count)}</span>
+      <span class="chart-legend-pct">${esc(share)}%</span>
+    </div>`;
+  }).join("");
+  return `<div class="chart-split">
+    <svg class="donut-svg" viewBox="0 0 180 180" role="img" aria-label="${esc(`${t("claims.composition")}: ${total}`)}">
+      <circle class="donut-track" cx="90" cy="90" r="${radius}"></circle>
+      ${segments}
+      <text class="donut-total" x="90" y="88">${esc(total)}</text>
+      <text class="donut-sub" x="90" y="104">${esc(t("chart.claims"))}</text>
+    </svg>
+    <div class="chart-legend-list">${legend}</div>
+  </div>`;
+}
+
+export function claimBar(claims) {
+  const { counts, total } = claimCounts(claims);
+  if (!total) {
+    return `<div class="empty-state"><div class="empty-title">${esc(t("claims.empty"))}</div></div>`;
+  }
+  const trackW = 700;
+  let offset = 0;
+  const segments = CLAIM_STATUSES.map(([key, labelKey]) => {
+    const count = counts[key];
+    if (!count) return "";
+    const width = (count / total) * trackW;
+    const x = 10 + offset;
+    offset += width;
+    return `<rect class="claim-seg ${esc(key)}" x="${x.toFixed(1)}" y="13" width="${Math.max(1, width).toFixed(1)}" height="16" rx="4">
+      <title>${esc(`${t(labelKey)}: ${count}`)}</title>
+    </rect>`;
+  }).join("");
+  const legend = CLAIM_STATUSES.map(([key, labelKey]) => ({
+    label: t(labelKey), tone: key, value: counts[key]
+  })).filter((item) => item.value > 0);
+  return `<div class="chart-scroll">
+    <svg class="chart-svg claim-bar" viewBox="0 0 720 42" role="img" aria-label="${esc(`${t("claims.composition")}: ${total}`)}">
+      <rect class="surface-track" x="10" y="13" width="${trackW}" height="16" rx="8"></rect>
+      ${segments}
+    </svg>
+  </div>
+  ${chartLegend(legend)}`;
+}
+
+export function riskProfile(commands) {
+  const items = toArray(commands);
+  const counts = Object.fromEntries(RISK_GROUPS.map(([key]) => [key, 0]));
+  for (const command of items) {
+    const risk = String(command.risk || "").toLowerCase();
+    if (counts[risk] !== undefined) counts[risk] += 1;
+    else counts.unclassified += 1;
+  }
+  const total = items.length;
+  if (!total) {
+    return `<div class="empty-state"><div class="empty-title">${esc(t("execute.noActions"))}</div></div>`;
+  }
+  const trackX = 10;
+  const trackW = 700;
+  let offset = 0;
+  const segments = RISK_GROUPS.map(([key, labelKey]) => {
+    const count = counts[key];
+    if (!count) return "";
+    const width = (count / total) * trackW;
+    const x = trackX + offset;
+    offset += width;
+    return `<rect class="risk-seg ${esc(key)}" x="${x.toFixed(1)}" y="13" width="${Math.max(1, width).toFixed(1)}" height="18" rx="4">
+      <title>${esc(`${t(labelKey)}: ${count}`)}</title>
+    </rect>`;
+  }).join("");
+  const blocked = items.filter((command) => command.available === false).length;
+  const legend = RISK_GROUPS.map(([key, labelKey]) => ({
+    label: t(labelKey), tone: key, value: counts[key]
+  })).filter((item) => item.value > 0);
+  return `<div class="chart-scroll">
+    <svg class="chart-svg risk-chart" viewBox="0 0 720 44" role="img" aria-label="${esc(`${t("execute.riskProfile")}: ${total}`)}">
+      <rect class="risk-track" x="${trackX}" y="13" width="${trackW}" height="18" rx="9"></rect>
+      ${segments}
+    </svg>
+  </div>
+  ${chartLegend(legend)}
+  ${blocked ? `<div class="chart-note">${esc(t("execute.blockedCount", { n: blocked }))}</div>` : ""}`;
+}
+
+export function caseEventTimeline(events) {
+  const items = toArray(events)
+    .map((event, index) => ({ ...event, __index: index, __time: Date.parse(event.at) }))
+    .filter((event) => Number.isFinite(event.__time))
+    .sort((a, b) => a.__time - b.__time || a.__index - b.__index)
+    .slice(-8);
+  if (!items.length) {
+    return `<div class="empty-state"><div class="empty-title">${esc(t("evaluate.noEvents"))}</div></div>`;
+  }
+  const width = 760;
+  const lineY = 98;
+  const left = 60;
+  const right = 700;
+  const step = items.length > 1 ? (right - left) / (items.length - 1) : 0;
+  const nodes = items.map((event, index) => {
+    const x = items.length > 1 ? left + step * index : width / 2;
+    const anchor = index === 0 ? "start" : index === items.length - 1 ? "end" : "middle";
+    const top = index % 2 === 0;
+    const tone = event.tone || "session";
+    const labelY = top ? 60 : 140;
+    const metaY = top ? 74 : 154;
+    const stemY2 = top ? 84 : 126;
+    return `<g class="event-node ${esc(tone)}">
+      <line class="event-stem" x1="${x.toFixed(1)}" y1="${top ? lineY - 6 : lineY + 6}" x2="${x.toFixed(1)}" y2="${stemY2}"></line>
+      <circle class="event-dot" cx="${x.toFixed(1)}" cy="${lineY}" r="5"></circle>
+      <text class="event-label" x="${x.toFixed(1)}" y="${labelY}" text-anchor="${anchor}">${esc(short(event.label || event.id || "—", 24))}</text>
+      <text class="event-meta" x="${x.toFixed(1)}" y="${metaY}" text-anchor="${anchor}">${esc(`${event.kind || "—"} · ${short(asOf(event.at), 16)}`)}</text>
+    </g>`;
+  }).join("");
+  return `<div class="chart-scroll">
+    <svg class="timeline-svg event-timeline" viewBox="0 0 ${width} 190" role="img" aria-label="${esc(t("evaluate.timeline"))}">
+      <line class="event-axis" x1="${left}" y1="${lineY}" x2="${right}" y2="${lineY}"></line>
+      ${nodes}
+    </svg>
+  </div>
+  <div class="chart-legend-bar">
+    <span class="chart-legend-item"><span class="legend-dot session"></span>${esc(t("execute.sessions"))}</span>
+    <span class="chart-legend-item"><span class="legend-dot decision"></span>${esc(t("execute.decision"))}</span>
+    <span class="chart-legend-item"><span class="legend-dot evidence"></span>${esc(t("evidence.title"))}</span>
+  </div>`;
+}
+
+export function sessionStatusBars(sessions) {
+  const items = toArray(sessions);
+  if (!items.length) {
+    return `<div class="empty-state"><div class="empty-title">${esc(t("governance.noSessions"))}</div></div>`;
+  }
+  const counts = new Map();
+  for (const session of items) {
+    const status = String(session.status || "unknown").toLowerCase();
+    counts.set(status, (counts.get(status) || 0) + 1);
+  }
+  const rows = [...counts.entries()].sort((a, b) => b[1] - a[1]);
+  const max = Math.max(...rows.map(([, count]) => count), 1);
+  const rowHeight = 28;
+  const height = 16 + rows.length * rowHeight;
+  const bars = rows.map(([status, count], index) => {
+    const y = 10 + index * rowHeight;
+    const barWidth = Math.max(2, (count / max) * 430);
+    const tone = ["succeeded", "verified", "completed", "approved"].includes(status) ? "" : ["failed", "rejected", "error", "blocked"].includes(status) ? "bad" : ["running", "pending", "requested", "waiting"].includes(status) ? "warn" : "blue";
+    return `<g>
+      <text class="bar-label" x="0" y="${y + 11}">${esc(statusLabel(status))}</text>
+      <rect class="bar-bg" x="190" y="${y + 2}" width="430" height="9" rx="4"></rect>
+      <rect class="bar-fill ${tone}" x="190" y="${y + 2}" width="${barWidth.toFixed(1)}" height="9" rx="4"></rect>
+      <text class="bar-value" x="636" y="${y + 11}">${esc(count)}</text>
+    </g>`;
+  }).join("");
+  return `<div class="chart-scroll">
+    <svg class="chart-svg" viewBox="0 0 680 ${height}" role="img" aria-label="${esc(t("governance.outcomes"))}">
+      ${bars}
+    </svg>
+  </div>`;
 }
